@@ -23,8 +23,8 @@ const CLAVE_SUBIDOS = 'rm-subidos-gmail';
   selector: 'app-ejecuciones',
   imports: [Encabezado, CuitPipe, RouterLink],
   template: `
-    <div class="flex flex-col gap-3">
-      <app-encabezado titulo="Ejecuciones" bajada="Cada reporte generado queda acá: el resultado de cada cliente, sus capturas y el mail para subir a Gmail.">
+    <div class="rm-pagina">
+      <app-encabezado titulo="Ejecuciones" bajada="Reportes generados y sus mails.">
         <a routerLink="/nuevo" class="mf-btn mf-btn-chico">+ Nuevo reporte</a>
       </app-encabezado>
 
@@ -65,7 +65,7 @@ const CLAVE_SUBIDOS = 'rm-subidos-gmail';
 
         <!-- Detalle -->
         @if (ej(); as p) {
-          <section class="mf-panel flex min-w-0 flex-col gap-4" aria-labelledby="t-detalle">
+          <section class="mf-panel min-w-0 gap-3" aria-labelledby="t-detalle">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
               <h2 id="t-detalle" class="m-0 text-lg font-extrabold">Reporte del {{ fecha(p.inicio) }} · {{ hora(p.inicio) }}</h2>
               @switch (p.estado) {
@@ -97,7 +97,7 @@ const CLAVE_SUBIDOS = 'rm-subidos-gmail';
             </div>
 
             @if (p.resultados.length) {
-              <div class="mf-scroll">
+              <div class="mf-scroll rm-tabla-scroll">
                 <table class="mf-tabla">
                   <thead>
                     <tr>
@@ -149,7 +149,7 @@ const CLAVE_SUBIDOS = 'rm-subidos-gmail';
                 </table>
               </div>
             } @else if (p.estado === 'corriendo') {
-              <p class="mf-tenue m-0 text-sm">Entrando a Acont… los resultados aparecen acá a medida que sale cada cliente.</p>
+              <p class="mf-tenue m-0 text-sm">Entrando a Acont…</p>
             }
 
             <details class="rm-log" [open]="p.estado === 'error'">
@@ -162,10 +162,10 @@ const CLAVE_SUBIDOS = 'rm-subidos-gmail';
             @if (cargando()) {
               <p class="m-0">Cargando…</p>
             } @else if (idElegido()) {
-              <p class="m-0"><strong>Esa ejecución no existe.</strong> Elegí otra del historial.</p>
+              <p class="m-0"><strong>Esa ejecución no existe.</strong></p>
             } @else {
               <p class="m-0"><strong>Todavía no hay reportes.</strong></p>
-              <p class="mf-tenue m-0 mt-1">Generá el primero desde «Nuevo reporte»: el avance y los mails aparecen acá.</p>
+              
               <a routerLink="/nuevo" class="mf-btn mf-btn-chico mt-3">Nuevo reporte →</a>
             }
           </section>
@@ -191,7 +191,7 @@ const CLAVE_SUBIDOS = 'rm-subidos-gmail';
           <iframe class="ej-vista min-h-0 flex-1" sandbox="" title="Vista previa del mail" [srcdoc]="m.vista"></iframe>
           <div class="flex flex-wrap items-center justify-end gap-2 border-t border-borde px-5 py-3">
             <span class="mf-tenue mr-auto text-xs">
-              {{ proc.sistema()?.pegadoAutomatico ? 'Se copia con las capturas y se pega solo en Gmail.' : 'Se copia con las capturas: en Gmail presioná Ctrl + V.' }}
+              {{ proc.sistema()?.pegadoAutomatico ? 'Se pega solo en Gmail.' : 'En Gmail: Ctrl + V.' }}
             </span>
             <a class="mf-btn mf-btn-suave mf-btn-chico" [href]="m.eml" [attr.download]="'reporte - ' + m.r.nombre + '.eml'">Descargar .eml</a>
             <button type="button" class="mf-btn mf-btn-chico ej-gmail" (click)="subir(m.p, m.r)" [disabled]="subiendo() === m.r.cuit">✉ Subir a Gmail</button>

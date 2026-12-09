@@ -1,6 +1,5 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
-import { RouterLink } from '@angular/router';
 import { CuitPipe } from '../../core/cuit';
 import { mensajeDeError } from '../../core/services/api.service';
 import { ClientesStore } from '../../core/services/clientes.store';
@@ -17,9 +16,9 @@ type Filtro = 'todos' | 'con_ficha' | 'a_buscar' | 'sin_mail';
  */
 @Component({
   selector: 'app-clientes',
-  imports: [RouterLink, NgTemplateOutlet, CuitPipe, Encabezado, ClienteForm],
+  imports: [NgTemplateOutlet, CuitPipe, Encabezado, ClienteForm],
   template: `
-    <app-encabezado titulo="Clientes" bajada="Los monotributistas a los que se les arma el reporte. Con nombre y CUIT alcanza: la ficha en Acont la encuentra el bot." />
+    <app-encabezado titulo="Clientes" bajada="Con nombre y CUIT alcanza." />
 
     @if (guardadoRecien(); as g) {
       <div class="mf-aviso mf-aviso-ok flex items-start gap-3" role="status">
@@ -35,7 +34,7 @@ type Filtro = 'todos' | 'con_ficha' | 'a_buscar' | 'sin_mail';
     }
 
     <!-- Lista a la izquierda; a la derecha el resumen o el cliente que se está editando -->
-    <div class="cl-grilla" [class.cl-grilla-con-panel]="anchoGrande()">
+    <div class="cl-grilla rm-llenar" [class.cl-grilla-con-panel]="anchoGrande()">
       <section class="mf-panel" aria-labelledby="t-lista">
         <div class="mf-panel-titulo">
           <h2 id="t-lista">Listado</h2>
@@ -56,7 +55,7 @@ type Filtro = 'todos' | 'con_ficha' | 'a_buscar' | 'sin_mail';
           }
         </div>
 
-        <div class="mf-scroll">
+        <div class="mf-scroll rm-tabla-scroll">
           <table class="mf-tabla">
             <thead>
               <tr>
@@ -96,7 +95,7 @@ type Filtro = 'todos' | 'con_ficha' | 'a_buscar' | 'sin_mail';
                     } @else {
                       <div class="cf-vacio !my-2">
                         <strong>Todavía no hay clientes</strong>
-                        <p>Cada cliente es un monotributista al que le armás el reporte. Alcanza con su nombre y su CUIT: el bot busca solo su ficha en Acont.</p>
+                        <p>Con nombre y CUIT alcanza.</p>
                         <button type="button" class="mf-btn" (click)="abrir(null)">+ Cargar el primero</button>
                       </div>
                     }
@@ -106,10 +105,6 @@ type Filtro = 'todos' | 'con_ficha' | 'a_buscar' | 'sin_mail';
             </tbody>
           </table>
         </div>
-        <p class="mf-ayuda mb-0 mt-3">
-          Se guardan en <code>data/clientes.json</code>.
-          <a routerLink="/nuevo" class="mf-btn-link">Ir a Nuevo reporte</a>
-        </p>
       </section>
 
       @if (anchoGrande()) {
@@ -125,7 +120,7 @@ type Filtro = 'todos' | 'con_ficha' | 'a_buscar' | 'sin_mail';
                 <div><dt>Ficha a buscar</dt><dd>{{ store.lista().length - store.conFicha() }}</dd></div>
                 <div><dt>Sin mail</dt><dd [class.cl-mal]="store.sinMail() > 0">{{ store.sinMail() }}</dd></div>
               </dl>
-              <p class="mf-tenue m-0 text-sm">Tocá un cliente de la lista para ver y editar sus datos acá.</p>
+              <p class="mf-tenue m-0 text-sm">Tocá uno para editarlo.</p>
               <button type="button" class="mf-btn w-full" (click)="abrir(null)">+ Nuevo cliente</button>
             </section>
             <ng-container *ngTemplateOutlet="cuadroJson" />
@@ -145,7 +140,7 @@ type Filtro = 'todos' | 'con_ficha' | 'a_buscar' | 'sin_mail';
           <span class="cl-json-icono" aria-hidden="true">{{ '{ }' }}</span>
           <div>
             <h2 id="t-json">Cargar desde JSON</h2>
-            <p>Pegá uno o varios clientes, por ejemplo el <code>clientes.json</code> del programa anterior.</p>
+            <p>Pegá uno o varios clientes.</p>
           </div>
         </header>
         <textarea class="cl-json-texto" rows="5" spellcheck="false" autocomplete="off"
@@ -167,7 +162,7 @@ type Filtro = 'todos' | 'con_ficha' | 'a_buscar' | 'sin_mail';
               </ul>
             }
           } @else {
-            <span class="mf-tenue">Si el CUIT ya existe, se actualizan su nombre y su mail.</span>
+            <span class="mf-tenue">Si el CUIT existe, se actualiza.</span>
           }
         </div>
         <div class="cl-json-pie">

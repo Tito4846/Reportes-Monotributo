@@ -16,9 +16,6 @@ export class App implements OnInit {
   protected readonly proc = inject(ProcesoStore);
   protected readonly avisos = inject(AvisosService);
 
-  /** Sitio de Acont (el bot entra por la app de estudios, ver src/server/config.ts). */
-  protected readonly urlAcont = 'https://acont.com.ar/';
-
   ngOnInit(): void {
     this.clientes.cargar().catch((e) => this.avisos.mostrar('error', mensajeDeError(e)));
     this.proc.iniciarConsulta();

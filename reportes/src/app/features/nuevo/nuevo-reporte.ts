@@ -30,8 +30,8 @@ const ORDINALES = ['1er', '2do', '3er', '4to', '5to', '6to', '7mo', '8vo', '9no'
   imports: [Encabezado, CuitPipe, RouterLink],
   host: { '(document:keydown.control.enter)': 'generar()' },
   template: `
-    <div class="flex flex-col gap-3">
-      <app-encabezado titulo="Nuevo reporte" bajada="Elegí los clientes: el bot entra a Acont, busca la ficha de cada uno por su CUIT y arma el mail con las capturas.">
+    <div class="rm-pagina">
+      <app-encabezado titulo="Nuevo reporte" bajada="Elegí los clientes y generá sus reportes.">
         @if (proc.corriendo()) {
           <a [routerLink]="['/ejecuciones', proc.proceso()?.id]" class="mf-badge mf-badge-ok no-underline"><span class="mf-punto mf-latido" aria-hidden="true"></span>Reporte en curso · ver</a>
         }
@@ -57,7 +57,7 @@ const ORDINALES = ['1er', '2do', '3er', '4to', '5to', '6to', '7mo', '8vo', '9no'
             </a>
           </div>
 
-          <div class="grid gap-2 md:grid-cols-2">
+          <div class="nc-listas md:grid-cols-2">
             <!-- Disponibles -->
             <div class="mf-lista">
               <div class="mf-lista-cab">
@@ -85,7 +85,6 @@ const ORDINALES = ['1er', '2do', '3er', '4to', '5to', '6to', '7mo', '8vo', '9no'
                   <li class="mf-tenue px-2 py-3 text-center text-sm">
                     @if (!clientes.cargando() && !clientes.lista().length) {
                       <strong class="block text-texto">Todavía no cargaste clientes</strong>
-                      Con el nombre y el CUIT alcanza: la ficha en Acont la encuentra el bot.
                       <a routerLink="/clientes" class="mf-btn mf-btn-chico mt-2">Cargar el primero →</a>
                     } @else {
                       {{ clientes.cargando() ? 'Cargando…' : busqueda() ? 'Sin resultados.' : 'Todos sumados.' }}
@@ -117,7 +116,7 @@ const ORDINALES = ['1er', '2do', '3er', '4to', '5to', '6to', '7mo', '8vo', '9no'
                     <button type="button" class="mf-icono-btn mf-icono-btn-peligro" (click)="quitar(c.cuit)" [attr.aria-label]="'Quitar ' + c.nombre">✕</button>
                   </li>
                 } @empty {
-                  <li class="mf-tenue px-2 py-6 text-center text-sm">Tocá un cliente de «Disponibles» para sumarlo.</li>
+                  <li class="mf-tenue px-2 py-6 text-center text-sm">Tocá un cliente para sumarlo.</li>
                 }
               </ol>
             </div>
@@ -149,24 +148,8 @@ const ORDINALES = ['1er', '2do', '3er', '4to', '5to', '6to', '7mo', '8vo', '9no'
                   </button>
                 </span>
               </label>
-              <p class="mf-tenue m-0 text-xs">
-                La contraseña no se guarda: se usa solo para este reporte. El CUIT del estudio queda recordado en esta PC.
-              </p>
+              <p class="mf-tenue m-0 text-xs">La contraseña no se guarda.</p>
             </div>
-          </section>
-
-          <!-- 3. Cómo sigue -->
-          <section class="mf-panel !py-3" aria-labelledby="t-despues">
-            <div class="mf-panel-titulo !mb-2">
-              <h2 id="t-despues" class="!text-lg"><span class="mf-paso-num" aria-hidden="true">3</span>Mail a Gmail</h2>
-            </div>
-            <p class="mf-tenue m-0 text-sm">
-              Cuando termina, en <a routerLink="/ejecuciones" class="mf-btn-link">Ejecuciones</a> ves el mail de cada cliente y lo subís a Gmail
-              @if (proc.sistema(); as s) {
-                @if (s.cuentaGmail) { con la cuenta <strong class="text-texto">{{ s.cuentaGmail }}</strong> }
-              }
-              con un clic: se copia con las capturas y se pega solo.
-            </p>
           </section>
 
           <!-- Generar: resumen de lo que se va a hacer y lo que falta -->
@@ -174,11 +157,11 @@ const ORDINALES = ['1er', '2do', '3er', '4to', '5to', '6to', '7mo', '8vo', '9no'
             <div class="min-w-0 flex-1">
               <p class="m-0 text-sm">
                 <strong class="text-texto">{{ elegidos().length || 'Ningún' }} {{ elegidos().length === 1 || !elegidos().length ? 'cliente' : 'clientes' }}</strong>
-                <span class="mf-tenue"> · capturas y mail de {{ mes }}</span>
+                <span class="mf-tenue"> · {{ mes }} · mails a Gmail desde Ejecuciones</span>
               </p>
               @if (faltan().length) {
                 <p class="nc-falta m-0 mt-1 text-xs" [class.nc-falta-fuerte]="intentado()">
-                  Para generar falta:
+                  Falta:
                   @for (f of faltan(); track f.texto) {
                     <button type="button" class="nc-falta-chip" (click)="irA(f.a)">{{ f.texto }}</button>
                   }
@@ -268,7 +251,7 @@ export class NuevoReporte {
           this.orden.set(r.cuits);
           const fecha = new Date(r.fecha).toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric' });
           this.avisoUltimo.set(
-            `Se cargó lo del último reporte (${fecha}): ${r.cuits.length} ${r.cuits.length === 1 ? 'cliente' : 'clientes'}. Cambiá lo que necesites.`,
+            `Clientes del último reporte (${fecha}): ${r.cuits.length}.`,
           );
         }
       }

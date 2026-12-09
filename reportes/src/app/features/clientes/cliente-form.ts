@@ -32,7 +32,6 @@ import type { Cliente } from '../../core/models';
         <header class="mf-panel-titulo !mb-0 border-b border-borde px-5 py-4">
           <div class="min-w-0 flex-1">
             <h2 id="t-cliente-form">{{ cliente() ? 'Editar cliente' : 'Nuevo cliente' }}</h2>
-            <span class="mf-sub">Con el CUIT el bot encuentra solo su ficha en Acont.</span>
           </div>
           <button type="button" class="mf-icono-btn" (click)="abierto.set(false)" aria-label="Cerrar">✕</button>
         </header>
@@ -41,22 +40,21 @@ import type { Cliente } from '../../core/models';
           <label class="mf-campo">
             <span>Nombre o razón social</span>
             <input class="mf-input" name="nombre" [value]="nombre()" (input)="nombre.set($any($event.target).value)"
-              [attr.aria-invalid]="intentado() && !nombre().trim()" placeholder="Como querés que figure en el mail" />
-            <small class="mf-ayuda">Va en el saludo y el asunto del mail, y es el nombre de su carpeta.</small>
+              [attr.aria-invalid]="intentado() && !nombre().trim()" placeholder="Nombre del cliente" />
+            <small class="mf-ayuda">Va en el saludo y el asunto.</small>
           </label>
 
           <label class="mf-campo">
             <span>CUIT</span>
             <input class="mf-input mono" name="cuit" inputmode="numeric" [value]="cuit()" (input)="cuit.set($any($event.target).value)"
               (blur)="cuit.set(formatear(cuit()))" placeholder="20-12345678-9" [attr.aria-invalid]="intentado() && cuitInvalido()" />
-            <small class="mf-ayuda">El mismo con el que el cliente figura en Acont.</small>
           </label>
 
           <label class="mf-campo">
             <span>Mail del cliente <em>(opcional)</em></span>
             <input class="mf-input" type="email" name="email" autocomplete="email" [value]="email()" (input)="email.set($any($event.target).value)"
               placeholder="cliente@mail.com" [attr.aria-invalid]="intentado() && mailInvalido()" />
-            <small class="mf-ayuda">A quién va dirigido el mail del reporte. Si lo dejás vacío, se arma para el estudio.</small>
+            <small class="mf-ayuda">Vacío: el mail va al estudio.</small>
           </label>
 
           @if (cliente()?.url_ficha; as url) {
@@ -70,7 +68,7 @@ import type { Cliente } from '../../core/models';
               </p>
             </div>
           } @else if (cliente()) {
-            <p class="mf-ayuda m-0">La ficha en Acont se busca sola la primera vez que se genere su reporte.</p>
+            <p class="mf-ayuda m-0">La ficha se busca sola.</p>
           }
 
           @if (error(); as e) {
