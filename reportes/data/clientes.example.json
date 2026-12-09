@@ -1,0 +1,10 @@
+{
+    "clientes": [
+        {
+            "cuit": "20000000000",
+            "nombre": "Cliente de Ejemplo",
+            "email": "cliente@example.com",
+            "url_ficha": "https://www.acont.app/estudio/clientes/ficha/00000000-0000-0000-0000-000000000000/"
+        }
+    ]
+}

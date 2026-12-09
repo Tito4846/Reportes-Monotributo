@@ -1,0 +1,8 @@
+/* La app ocupa exactamente la ventana: encabezado arriba y el resto para la pantalla.
+   Sin scroll en la ventana; cada lista o tabla scrollea adentro. */
+:host {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh / var(--zoom));
+  overflow: hidden;
+}

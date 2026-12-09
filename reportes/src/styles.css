@@ -1,0 +1,1971 @@
+@import "tailwindcss";
+
+/* ---------------------------------------------------------------------------
+   Sistema de diseño tomado de Control de Facturas (control-fct): tema claro,
+   encabezado azul con pestañas, paneles, tablas y badges `mf-*` / `cf-*`.
+   Tailwind queda para la grilla y los espaciados; el aspecto sale de acá.
+   Al final van las piezas propias de esta app (rm-*).
+   --------------------------------------------------------------------------- */
+
+@theme {
+  --font-sans: "Nunito Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, monospace;
+
+  --color-fondo: #eaf0fb;
+  --color-panel: #ffffff;
+  --color-panel-alt: #f3f6fc;
+  --color-borde: #d5deee;
+  /* Textos chicos un poco más grandes que el text-xs de Tailwind (0.75rem): se leen mejor. */
+  --text-xs: 0.8rem;
+  --text-xs--line-height: 1.15rem;
+  --color-texto: #1f2a37;
+  --color-tenue: #556274;
+  --color-acento: #2563eb;
+  --color-acento-fuerte: #1d4ed8;
+  --color-vivo: #06b6d4;
+  --color-marino: #1b2f57;
+  /* Estados: el color fuerte es solo para la línea de la izquierda, los íconos y
+     los bordes de un campo inválido; los fondos y bordes de avisos y badges son
+     las versiones «suave» y «borde», para que avisen sin gritar. */
+  --color-ok: #2f855a;
+  --color-error: #c53030;
+  --color-aviso: #b7791f;
+  /* Texto de los badges y avisos sobre su fondo tenue. */
+  --color-acento-texto: #1d4ed8;
+  --color-ok-texto: #276749;
+  --color-error-texto: #9b2c2c;
+  --color-aviso-texto: #7a4f0f;
+  --color-ok-suave: #f1f8f4;
+  --color-ok-borde: #cfe5d8;
+  --color-error-suave: #fdf5f5;
+  --color-error-borde: #f0d4d4;
+  --color-aviso-suave: #fdf9f0;
+  --color-aviso-borde: #eedfbf;
+  --color-info-suave: #f3f7fd;
+  --color-info-borde: #d6e2f6;
+  /* Texto secundario más fuerte que el tenue, bordes de campos y fondo de lo elegido. */
+  --color-suave: #475569;
+  --color-borde-input: #c3cfe4;
+  --color-acento-fondo: #eff6ff;
+}
+
+:root {
+  --ancho-max: 2200px;
+  --margen-lateral: clamp(20px, calc(4.5vw / var(--zoom)), 96px);
+  --fondo-pagina: linear-gradient(160deg, #e6eefc 0%, #eef2fa 45%, #e8f6f9 100%);
+  color-scheme: light;
+}
+
+/* Toda la app al 90 % (web y app de Windows). Los `vh`/`vw` se dividen por --zoom
+   para seguir ocupando la ventana entera; igual que en control-fct. */
+:root {
+  --zoom: 0.9;
+}
+
+html {
+  zoom: var(--zoom);
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--fondo-pagina) fixed;
+  color: var(--color-texto);
+  font-family: var(--font-sans);
+  font-size: 15.5px;
+  line-height: 1.45;
+}
+
+code {
+  background: var(--color-panel-alt);
+  border: 1px solid var(--color-borde);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 0.9em;
+}
+
+/* --- Botones y campos ----------------------------------------------------- */
+
+.mf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  background: linear-gradient(135deg, var(--color-acento) 0%, var(--color-acento-fuerte) 100%);
+  color: #fff;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 10px 22px;
+  font-size: 1rem;
+  font-weight: 700;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease, background-color 0.15s ease;
+  font-family: inherit;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.mf-btn:hover:not(:disabled) {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.35);
+}
+
+.mf-btn:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.3);
+}
+
+.mf-btn:disabled {
+  /* En gris: un botón apagado no tiene que parecer un color desteñido del activo. */
+  opacity: 0.6;
+  filter: grayscale(0.9);
+  cursor: default;
+  box-shadow: none;
+}
+
+.mf-btn:focus-visible,
+.mf-input:focus-visible,
+.mf-select:focus-visible {
+  outline: 2px solid var(--color-acento);
+  outline-offset: 2px;
+}
+
+.mf-btn-suave {
+  background: var(--color-panel);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  border-color: var(--color-borde);
+  color: var(--color-texto);
+}
+
+.mf-btn-peligro {
+  background: transparent;
+  box-shadow: none;
+  border-color: var(--color-error-borde);
+  color: var(--color-error-texto);
+}
+
+.mf-btn-peligro:hover:not(:disabled) {
+  background: var(--color-error-suave);
+  filter: none;
+  box-shadow: none;
+}
+
+.mf-btn-ok {
+  background: linear-gradient(135deg, #16a34a 0%, var(--color-ok) 100%);
+  box-shadow: 0 4px 12px rgba(21, 128, 61, 0.28);
+}
+
+.mf-btn-grande {
+  min-height: 52px;
+  padding: 13px 32px;
+  font-size: 1.1rem;
+  border-radius: 12px;
+}
+
+/* Secundario: igual de fácil de apuntar (40px de alto), solo un poco más discreto. */
+.mf-btn-chico {
+  min-height: 40px;
+  padding: 8px 16px;
+  font-size: 0.94rem;
+  border-radius: 9px;
+}
+
+/* Acciones chicas dentro de títulos y cabeceras de listas */
+.mf-btn-mini {
+  min-height: 34px;
+  gap: 6px;
+  padding: 5px 13px;
+  border-radius: 8px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+/* Pantalla táctil: todo botón llega a 44px, el mínimo cómodo para el dedo. */
+@media (pointer: coarse) {
+  .mf-btn-chico,
+  .mf-btn-mini {
+    min-height: 44px;
+  }
+}
+
+.mf-btn:disabled {
+  cursor: not-allowed;
+}
+
+.mf-btn-link {
+  min-height: 32px;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  padding: 2px 4px;
+  color: var(--color-acento);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mf-btn-link:hover {
+  text-decoration: underline;
+}
+
+.mf-btn-link:focus-visible {
+  outline: 2px solid var(--color-acento);
+  outline-offset: 2px;
+}
+
+.mf-select,
+.mf-input {
+  background: var(--color-panel-alt);
+  color: var(--color-texto);
+  border: 1px solid var(--color-borde);
+  border-radius: 8px;
+  min-height: 42px;
+  padding: 9px 12px;
+  font-size: 0.95rem;
+  font-family: inherit;
+  width: 100%;
+  min-width: 0;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+/* Campos que crecen con su contenido (ej. «noviembre de 2026» en el selector de
+   mes): toman el ancho del texto, con un mínimo para cuando están vacíos y sin
+   pasarse del contenedor. Sin `field-sizing` (Firefox) queda el ancho por
+   defecto del navegador, que ya alcanza para el texto. */
+.mf-input.mf-ajustable,
+.mf-select.mf-ajustable {
+  field-sizing: content;
+  width: auto;
+  min-width: var(--min-ancho, 8.5rem);
+  max-width: 100%;
+}
+
+.mf-select:hover,
+.mf-input:hover {
+  border-color: rgba(37, 99, 235, 0.45);
+}
+
+.mf-select:focus,
+.mf-input:focus {
+  background: var(--color-panel);
+  border-color: var(--color-acento);
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.15);
+}
+
+.mf-input::placeholder {
+  color: var(--color-tenue);
+}
+
+.mf-input[aria-invalid='true'],
+.mf-select[aria-invalid='true'] {
+  border-color: var(--color-error);
+  box-shadow: 0 0 0 3px rgba(197, 48, 48, 0.12);
+}
+
+
+.mf-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-tenue);
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.mf-check input,
+input[type='checkbox'] {
+  accent-color: var(--color-acento);
+}
+
+.mf-check input {
+  width: 18px;
+  height: 18px;
+}
+
+.mf-campo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mf-campo > span:first-child {
+  color: var(--color-tenue);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.mf-campo em {
+  text-transform: none;
+  letter-spacing: 0;
+  opacity: 0.8;
+}
+
+/* --- Layout --------------------------------------------------------------- */
+
+.mf-main {
+  flex: 1 0 auto;
+  width: 100%;
+  /* Usa todo el ancho de la pantalla: el tope solo evita renglones eternos en
+     monitores ultra anchos. El margen crece un poco con la pantalla. */
+  max-width: var(--ancho-max);
+  margin: 0 auto;
+  padding: 18px var(--margen-lateral) 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  background: var(--color-panel);
+  /* Lo absoluto de adentro (los .sr-only de las tablas) se ubica acá y no contra la ventana:
+     si no, estiraba la página y quedaba un espacio vacío al final. */
+  position: relative;
+}
+
+/* La pantalla de cada ruta apila sus bloques (avisos, tarjetas, paneles) con aire entre sí. */
+.mf-main > router-outlet + * {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.mf-vacio {
+  color: var(--color-tenue);
+  text-align: center;
+  padding: 48px 0;
+}
+
+/* --- Tarjetas ------------------------------------------------------------- */
+
+.mf-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+.mf-card {
+  background: var(--color-panel);
+  border: 1px solid var(--color-borde);
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mf-card-alerta {
+  border-color: var(--color-error);
+  background: linear-gradient(180deg, var(--color-error-suave), var(--color-panel));
+}
+
+.mf-card-ok {
+  border-color: var(--color-ok-borde);
+  background: linear-gradient(180deg, var(--color-ok-suave), var(--color-panel));
+}
+
+.mf-card-num {
+  font-size: 1.5rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.mf-card-etiq {
+  color: var(--color-tenue);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+/* --- Paneles -------------------------------------------------------------- */
+
+.mf-panel {
+  background: var(--color-panel);
+  border: 1px solid var(--color-borde);
+  box-shadow: 0 2px 8px rgba(30, 58, 138, 0.06);
+  border-radius: 14px;
+  padding: 16px 18px;
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.mf-panel:hover,
+.mf-panel:focus-within {
+  border-color: rgba(37, 99, 235, 0.35);
+  box-shadow: 0 6px 18px rgba(30, 58, 138, 0.1);
+}
+
+/* Tarjeta con filo de color arriba (como «Vencen» / «Vencidas sin pagar»). */
+.mf-panel-acento {
+  border-top: 3px solid var(--color-marino);
+  background: var(--color-panel);
+}
+
+.mf-panel-alerta {
+  border-top: 3px solid var(--color-error);
+  background: var(--color-error-suave);
+}
+
+.mf-panel-titulo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.mf-panel-titulo h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.mf-panel-titulo .mf-sub {
+  font-size: 0.86rem;
+}
+
+.mf-panel h3 {
+  font-size: 0.8rem;
+  margin: 18px 0 8px;
+  color: var(--color-tenue);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.mf-paso {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--color-vivo), var(--color-acento));
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.mf-sub {
+  color: var(--color-tenue);
+  font-size: 0.92rem;
+}
+
+.mf-filtros {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+/* --- Tablas --------------------------------------------------------------- */
+
+.mf-scroll {
+  overflow-x: auto;
+  /* Lo que va posicionado adentro (los textos «sr-only» de los encabezados) queda
+     dentro del scroll: si no, se escapa al costado y estira la página en celular. */
+  position: relative;
+}
+
+.mf-tabla {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.mf-tabla th {
+  text-align: left;
+  color: var(--color-tenue);
+  font-weight: 600;
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--color-borde);
+  white-space: nowrap;
+}
+
+.mf-tabla td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #edf0f4;
+  white-space: nowrap;
+}
+
+.mf-tabla .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.mf-fila {
+  cursor: pointer;
+}
+
+.mf-fila:hover {
+  background: var(--color-panel-alt);
+}
+
+.mf-fila-activa {
+  background: rgba(37, 99, 235, 0.08);
+  box-shadow: inset 3px 0 0 var(--color-acento);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.mf-tenue {
+  color: var(--color-tenue);
+}
+
+/* --- Listas seleccionables (clientes) ------------------------------------- */
+
+.mf-lista {
+  background: var(--color-fondo);
+  border: 1px solid var(--color-borde);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.mf-lista-cab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-borde);
+  color: var(--color-tenue);
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.mf-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.mf-item:hover {
+  background: rgba(37, 99, 235, 0.1);
+}
+
+.mf-item-elegido {
+  background: rgba(37, 99, 235, 0.07);
+  box-shadow: inset 3px 0 0 var(--color-acento);
+  cursor: default;
+}
+
+.mf-icono-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  font-size: 1rem;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+  background: none;
+  color: var(--color-tenue);
+  cursor: pointer;
+}
+
+.mf-icono-btn:hover:not(:disabled) {
+  color: var(--color-texto);
+  border-color: var(--color-borde);
+  background: var(--color-panel-alt);
+}
+
+.mf-icono-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.mf-icono-btn-peligro:hover:not(:disabled) {
+  color: var(--color-error-texto);
+  border-color: var(--color-error-borde);
+}
+
+/* --- Opciones tipo tarjeta (operaciones y pasos) ---------------------------- */
+
+.mf-opcion {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--color-borde);
+  background: var(--color-panel-alt);
+  color: var(--color-tenue);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mf-opcion:hover {
+  border-color: rgba(37, 99, 235, 0.5);
+}
+
+.mf-opcion.activa {
+  color: var(--color-texto);
+  border-color: var(--color-acento);
+  background: rgba(37, 99, 235, 0.07);
+}
+
+.mf-opcion b {
+  display: block;
+  color: var(--color-texto);
+}
+
+/* --- Badges y avisos ------------------------------------------------------ */
+
+.mf-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  border: 1px solid var(--color-borde);
+  background: var(--color-panel-alt);
+  color: var(--color-tenue);
+  white-space: nowrap;
+}
+
+.mf-badge-acento {
+  color: var(--color-acento-texto);
+  background: rgba(37, 99, 235, 0.1);
+  border-color: rgba(37, 99, 235, 0.35);
+}
+
+.mf-badge-ok {
+  color: var(--color-ok-texto);
+  background: var(--color-ok-suave);
+  border-color: var(--color-ok-borde);
+}
+
+.mf-badge-error {
+  color: var(--color-error-texto);
+  background: var(--color-error-suave);
+  border-color: var(--color-error-borde);
+}
+
+.mf-badge-aviso {
+  color: var(--color-aviso-texto);
+  background: var(--color-aviso-suave);
+  border-color: var(--color-aviso-borde);
+}
+
+.mf-badge-tenue {
+  opacity: 0.7;
+}
+
+.mf-punto {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.mf-latido {
+  animation: mf-latido 1.4s ease-in-out infinite;
+}
+
+@keyframes mf-latido {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-latido {
+    animation: none;
+  }
+}
+
+.mf-aviso {
+  border: 1px solid var(--color-info-borde);
+  border-left: 3px solid var(--color-acento);
+  background: var(--color-info-suave);
+  border-radius: 8px;
+  padding: 12px 16px;
+  font-size: 0.9rem;
+}
+
+.mf-aviso p {
+  margin: 4px 0 0;
+}
+
+.mf-aviso ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.mf-aviso-error {
+  border-color: var(--color-error-borde);
+  border-left-color: var(--color-error);
+  background: var(--color-error-suave);
+}
+
+.mf-aviso-ok {
+  border-color: var(--color-ok-borde);
+  border-left-color: var(--color-ok);
+  background: var(--color-ok-suave);
+}
+
+.mf-aviso-alerta {
+  border-color: var(--color-aviso-borde);
+  border-left-color: var(--color-aviso);
+  background: var(--color-aviso-suave);
+}
+
+.mf-ayuda {
+  color: var(--color-tenue);
+  font-size: 0.82rem;
+}
+
+.mf-aviso-chico {
+  color: var(--color-aviso);
+  font-size: 0.82rem;
+}
+
+.mf-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mf-chip {
+  background: var(--color-panel-alt);
+  border: 1px solid var(--color-borde);
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 0.82rem;
+}
+
+.mf-chip b {
+  color: var(--color-tenue);
+  font-weight: 600;
+  margin-right: 4px;
+}
+
+.mf-barra {
+  height: 12px;
+  border-radius: 999px;
+  background: var(--color-panel-alt);
+  border: 1px solid var(--color-borde);
+  overflow: hidden;
+}
+
+.mf-barra-relleno {
+  height: 100%;
+  background: linear-gradient(90deg, var(--color-vivo), var(--color-acento));
+  transition: width 0.3s ease;
+}
+
+/* --- Diálogos ------------------------------------------------------------- */
+
+.mf-dialogo {
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--color-borde);
+  border-radius: 10px;
+  background: var(--color-panel);
+  color: var(--color-texto);
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.18);
+}
+
+.mf-dialogo::backdrop {
+  background: rgba(15, 23, 42, 0.35);
+}
+
+/* --- Pie ------------------------------------------------------------------ */
+
+.mf-pie {
+  color: var(--color-tenue);
+  font-size: 0.84rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 2px;
+}
+
+.mf-sep {
+  opacity: 0.5;
+}
+
+@media (max-width: 720px) {
+  .mf-main {
+    padding: 16px 12px 32px;
+  }
+  .mf-filtros {
+    margin-left: 0;
+  }
+}
+
+/* --- Nuevo control compacto ------------------------------------------------ */
+
+.mf-campo-etiqueta {
+  padding: 0;
+  margin-bottom: 4px;
+  color: var(--color-tenue);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.mf-segmentado {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--color-borde);
+  border-radius: 10px;
+  background: var(--color-panel-alt);
+  max-width: 100%;
+}
+
+.mf-segmentado label {
+  padding: 7px 16px;
+  border-radius: 7px;
+  color: var(--color-tenue);
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.mf-segmentado label:hover:not(.activo) {
+  background: rgba(37, 99, 235, 0.1);
+  color: var(--color-acento-texto);
+}
+
+.mf-segmentado label.activo {
+  background: linear-gradient(135deg, var(--color-acento), var(--color-acento-fuerte));
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.3);
+}
+
+.mf-segmentado label:has(input:focus-visible) {
+  outline: 2px solid var(--color-acento);
+  outline-offset: 1px;
+}
+
+.mf-segmentado-invalido {
+  border-color: var(--color-error);
+}
+
+/* En pantallas angostas las opciones se reparten el ancho en vez de salirse. */
+@media (max-width: 480px) {
+  .mf-segmentado {
+    display: flex;
+  }
+  .mf-segmentado label {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 7px 8px;
+    text-align: center;
+    white-space: normal;
+  }
+}
+
+.mf-grupo-invalido {
+  box-shadow: inset 0 -2px 0 var(--color-error);
+}
+
+/* La barra de ejecutar queda pegada abajo mientras se completa el formulario. */
+.mf-barra-accion {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 18px;
+  border: 1px solid rgba(37, 99, 235, 0.3);
+  border-radius: 14px;
+  background: linear-gradient(90deg, var(--color-panel) 0%, var(--color-acento-fondo) 100%);
+  box-shadow: 0 -4px 16px rgba(30, 58, 138, 0.1);
+}
+
+/* --- Encabezado (estilo «Mis Facilidades») --------------------------------- */
+
+.cf-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  color: #fff;
+  background: linear-gradient(120deg, #14264a 0%, #1e40af 60%, #0e7490 100%);
+  box-shadow: 0 2px 10px rgba(10, 20, 40, 0.35);
+}
+
+.cf-header-interior {
+  max-width: var(--ancho-max);
+  margin: 0 auto;
+  padding: 14px var(--margen-lateral) 16px;
+}
+
+@media (max-width: 640px) {
+  .cf-header {
+    position: static;
+  }
+  .cf-header-interior {
+    padding: 12px 12px 14px;
+  }
+  /* Las cuatro pestañas en una grilla de 2x2 parejas. */
+  .cf-header nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+  .cf-tab {
+    min-width: 0;
+    height: 40px;
+    padding: 0 10px;
+    font-size: 0.95rem;
+  }
+}
+
+.cf-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 160px;
+  height: 44px;
+  padding: 0 20px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 1.02rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s;
+}
+
+.cf-tab:hover {
+  background: rgba(255, 255, 255, 0.26);
+  transform: translateY(-1px);
+}
+
+.cf-tab.activo {
+  background: var(--color-panel);
+  border-color: #ffffff;
+  color: #14264a;
+  box-shadow: inset 0 -4px 0 var(--color-vivo), 0 6px 16px rgba(6, 20, 50, 0.3);
+}
+
+.cf-tab.activo:hover {
+  background: var(--color-panel);
+}
+
+.cf-tab:focus-visible,
+.cf-control:focus-visible {
+  outline: 2px solid #8fb3ff;
+  outline-offset: 2px;
+}
+
+.cf-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: var(--color-acento);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.cf-control {
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid #c9d2de;
+  border-radius: 10px;
+  background: var(--color-panel);
+  color: #1b2a44;
+  font: inherit;
+  font-size: 0.95rem;
+}
+
+.cf-control-gris {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: #e4e9f0;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.cf-control-gris:hover:not(:disabled) {
+  background: var(--color-panel);
+}
+
+.cf-control-gris:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+/* Botón flotante para ir al final / volver arriba. */
+/* Si la pantalla tiene la barra de ejecutar pegada abajo, el botón flotante va por encima y no la tapa. */
+@media (max-width: 1023px) {
+  body:has(.nc-ejecutar) .cf-flotante {
+    bottom: 96px;
+  }
+}
+
+.cf-flotante {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--color-acento), var(--color-marino));
+  color: #fff;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  box-shadow: 0 6px 16px rgba(20, 38, 74, 0.35);
+  cursor: pointer;
+}
+
+.cf-flotante:hover {
+  filter: brightness(1.15);
+}
+
+/* --- Entrada suave de las pantallas ---------------------------------------- */
+
+.mf-main > * {
+  animation: mf-entrar 0.3s ease;
+}
+
+@keyframes mf-entrar {
+  from {
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-main > * {
+    animation: none;
+  }
+  .mf-btn,
+  .cf-tab,
+  .mf-panel {
+    transition: none;
+  }
+  .mf-btn:hover:not(:disabled),
+  .cf-tab:hover {
+    transform: none;
+  }
+}
+
+/* --- Título de cada pantalla (app-encabezado) ------------------------------ */
+
+h2.mf-titulo-pantalla {
+  font-size: 1.45rem;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--color-texto);
+}
+
+/* --- Propias de Reportes Monotributo (rm-*) -------------------------------- */
+
+/* Cuerpo de las listas de clientes (elegir / elegidos): alto fijo con scroll. */
+.rm-lista-cuerpo {
+  height: 300px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+/* Registro del bot, plegado debajo de los resultados. */
+.rm-log summary {
+  cursor: pointer;
+  color: var(--color-tenue);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.rm-log pre {
+  margin: 8px 0 0;
+  max-height: 260px;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--color-borde);
+  border-radius: 8px;
+  background: var(--color-panel-alt);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+}
+
+/* Paso ya resuelto (ej. «Conectar Gmail»). */
+.mf-paso.rm-paso-hecho {
+  background: linear-gradient(135deg, #16a34a, var(--color-ok));
+}
+
+
+/* --- Clientes: lista + panel de edición ---------------------------------------- */
+
+.mf-dialogo .cl-form-cuerpo {
+  max-height: calc(70vh / var(--zoom));
+}
+
+/* En el panel angosto, los campos van uno debajo del otro. */
+.cl-form-panel .cl-form-arca {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cl-form-panel .cl-form-arca > * {
+  grid-column: auto;
+}
+
+.cl-form-panel {
+  padding: 0;
+  overflow: clip;
+}
+
+/* Guardar / Cancelar siempre a la vista aunque el formulario sea más alto que la pantalla. */
+.cl-form-panel footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: var(--color-panel);
+}
+
+/* En el panel angosto los botones se achican y, si no entran, saltan de renglón. */
+.cl-form-panel footer {
+  flex-wrap: wrap;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.cl-form-panel footer .mf-btn {
+  padding-left: 12px;
+  padding-right: 12px;
+}
+
+.cl-grilla {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+@media (min-width: 1024px) {
+  .cl-grilla-con-panel {
+    grid-template-columns: minmax(0, 1fr) clamp(360px, calc(27vw / var(--zoom)), 500px);
+    align-items: start;
+  }
+  /* El panel acompaña al bajar por la lista. */
+  .cl-lado {
+    position: sticky;
+    top: 124px;
+    /* Alto pensado para la posición inicial (debajo del título): así «Guardar»
+       se ve sin bajar; el formulario scrollea adentro. */
+    max-height: calc(100vh / var(--zoom) - 240px);
+    overflow-y: auto;
+  }
+}
+
+.cl-filtros {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+
+.cl-filtro {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border: 1px solid var(--color-borde);
+  border-radius: 999px;
+  background: var(--color-panel-alt);
+  color: var(--color-texto);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.cl-filtro:hover {
+  border-color: var(--color-acento);
+}
+
+.cl-filtro.activo {
+  border-color: var(--color-acento);
+  background: var(--color-acento);
+  color: #fff;
+}
+
+.cl-filtro-num {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.08);
+  font-size: 0.78rem;
+  text-align: center;
+}
+
+.cl-filtro.activo .cl-filtro-num {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.cl-filtro-alerta:not(.activo) .cl-filtro-num {
+  background: var(--color-error-suave);
+  color: var(--color-error-texto);
+}
+
+.cl-resumen {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cl-resumen h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.cl-resumen dl {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.cl-resumen dl > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--color-borde);
+}
+
+.cl-resumen dt {
+  color: var(--color-tenue);
+  font-size: 0.9rem;
+}
+
+.cl-resumen dd {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.cl-resumen .cl-ok {
+  color: var(--color-ok);
+}
+
+.cl-resumen .cl-mal {
+  color: var(--color-error-texto);
+}
+
+/* --- Clientes: «Cargar desde JSON» (igual que control-fct) ------------------------------------------------ */
+
+.cl-json {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cl-lado > .cl-json {
+  margin-top: 16px;
+}
+.cl-json-cab {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.cl-json-cab h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+.cl-json-cab p {
+  margin: 2px 0 0;
+  font-size: 0.85rem;
+  color: var(--color-tenue);
+}
+.cl-json-icono {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--color-acento-fondo);
+  color: var(--color-acento-fuerte);
+  font: 700 0.85rem var(--font-mono);
+}
+.cl-json-texto {
+  width: 100%;
+  min-height: 112px;
+  resize: vertical;
+  padding: 10px 12px;
+  border: 1px solid var(--color-borde);
+  border-radius: 10px;
+  background: var(--color-panel-alt);
+  color: var(--color-texto);
+  font: 0.8rem/1.5 var(--font-mono);
+  box-sizing: border-box;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+.cl-json-texto::placeholder {
+  color: var(--color-tenue);
+}
+.cl-json-texto:focus {
+  outline: none;
+  border-color: var(--color-acento);
+  background: var(--color-panel);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+}
+.cl-json-texto:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.cl-json-estado {
+  min-height: 20px;
+  font-size: 0.85rem;
+}
+.cl-json-mal {
+  color: var(--color-error-texto);
+}
+.cl-json-detectados {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cl-json-detectados li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-borde);
+  border-radius: 8px;
+  background: var(--color-panel);
+}
+.cl-json-nombre {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.cl-json-pie {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+
+/* --- Pantallas vacías que explican qué hacer ------------------------------- */
+.cf-vacio {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 560px;
+  margin: 8px 0;
+  padding: 18px 20px;
+  border: 1px dashed var(--color-borde);
+  border-radius: 12px;
+  background: var(--color-panel-alt);
+  color: var(--color-suave);
+  font-size: 14px;
+  white-space: normal;
+}
+
+.cf-vacio strong:first-child {
+  color: var(--color-texto);
+  font-size: 16px;
+}
+
+.cf-vacio p,
+.cf-vacio ol {
+  margin: 0;
+}
+
+.cf-vacio ol {
+  padding-left: 20px;
+  line-height: 1.6;
+  list-style: decimal;
+}
+
+
+/* --- Nuevo reporte (como «Nuevo control» de control-fct) --------------------- */
+
+.mf-paso-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--color-acento);
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 800;
+  vertical-align: 1px;
+}
+
+.mf-item-elegido.mf-item {
+  cursor: default;
+}
+
+.nc-destacado,
+.nc-destacado.mf-item-elegido {
+  background: var(--color-aviso-suave);
+  box-shadow: inset 3px 0 0 var(--color-aviso-borde);
+}
+
+.nc-destacado:hover {
+  background: #fbf3e1;
+}
+
+.nc-grilla {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.nc-lado {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.nc-lista-alta {
+  max-height: 16rem;
+}
+
+.nc-ejecutar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  /* Queda pegado abajo: si la columna es más alta que la ventana, no se va de la vista. */
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  box-shadow: 0 -4px 18px rgba(15, 23, 42, 0.12);
+}
+
+.nc-boton {
+  width: 100%;
+}
+
+.nc-falta {
+  color: var(--color-tenue);
+}
+
+.nc-falta-chip {
+  margin-left: 4px;
+  padding: 1px 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.nc-falta-chip:hover {
+  background: var(--color-info-suave);
+  color: var(--color-acento-texto);
+}
+
+.nc-falta-fuerte {
+  color: var(--color-error-texto);
+  font-size: 0.85rem;
+}
+
+/* Nombre de cliente en las listas: hasta dos renglones. */
+.nc-nombre {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+
+.nc-recordado {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 12px;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  background: var(--color-acento-fondo);
+  color: var(--color-acento-texto);
+  font-size: 13px;
+}
+
+.nc-atajo {
+  align-self: center;
+  font-size: 11px;
+}
+
+.nc-atajo kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--color-borde);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--color-panel);
+  font-family: inherit;
+  font-size: 10.5px;
+}
+
+@media (min-width: 1024px) {
+  .nc-grilla {
+    grid-template-columns: minmax(0, 1fr) clamp(360px, calc(27vw / var(--zoom)), 500px);
+    align-items: start;
+  }
+  /* Las listas usan el alto de la pantalla. */
+  .nc-lista-alta {
+    min-height: 14rem;
+    max-height: calc(100dvh / var(--zoom) - 330px);
+  }
+}
+
+@media (max-width: 1023px) {
+  .nc-ejecutar {
+    bottom: 8px;
+    flex-direction: row;
+    align-items: center;
+  }
+  .nc-boton {
+    width: auto;
+  }
+}
+
+/* --- Ejecuciones ------------------------------------------------------------- */
+
+.ej-grilla {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.ej-lista {
+  max-height: 18rem;
+}
+
+.ej-item {
+  color: inherit;
+}
+
+@media (min-width: 1024px) {
+  .ej-grilla {
+    grid-template-columns: clamp(260px, calc(22vw / var(--zoom)), 340px) minmax(0, 1fr);
+    align-items: start;
+  }
+  .ej-grilla > :first-child {
+    position: sticky;
+    top: 150px;
+  }
+  .ej-lista {
+    max-height: calc(100dvh / var(--zoom) - 230px);
+  }
+}
+
+/* Botón de Gmail: rojo de Gmail, como en control-fct. */
+.ej-gmail {
+  background: #d93025;
+  border-color: #d93025;
+}
+
+.ej-gmail:hover:not(:disabled) {
+  background: #b3261e;
+  border-color: #b3261e;
+}
+
+.ej-meta {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 10px;
+}
+
+.ej-meta dt {
+  color: var(--color-tenue);
+  font-weight: 600;
+}
+
+.ej-meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ej-vista {
+  display: block;
+  width: 100%;
+  height: 60vh;
+  border: 0;
+  background: #fff;
+}
+
+/* ==========================================================================
+   Una sola vista (100dvh): la ventana no scrollea. El encabezado y los títulos
+   son compactos y la pantalla de cada ruta llena el resto; solo las listas y
+   tablas scrollean adentro cuando no entran. (Va al final: pisa lo de arriba.)
+   ========================================================================== */
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+
+app-root {
+  display: block;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* --- Encabezado en una sola fila -------------------------------------------- */
+
+.cf-header {
+  flex: none;
+}
+
+.rm-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.rm-marca {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.cf-tab {
+  height: 42px;
+  min-width: 0;
+  padding: 0 20px;
+}
+
+/* --- Contenedor principal: todo el ancho, márgenes limpios ------------------- */
+
+.mf-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-width: none;
+  padding: 12px var(--margen-lateral) 14px;
+  gap: 10px;
+  overflow: hidden;
+}
+
+.cf-header-interior {
+  max-width: none;
+}
+
+.mf-main > .mf-aviso {
+  flex: none;
+  padding: 8px 14px;
+}
+
+/* La pantalla de la ruta llena lo que queda debajo de los avisos. */
+.mf-main > router-outlet + * {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+}
+
+/* Envoltorio de una pantalla: sus hijos son filas de la pantalla. */
+.rm-pagina {
+  display: contents;
+}
+
+/* La zona principal de cada pantalla se lleva el alto que sobra. */
+.rm-llenar {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* --- Títulos y tarjetas más compactos --------------------------------------- */
+
+h2.mf-titulo-pantalla {
+  font-size: 1.3rem;
+}
+
+app-encabezado {
+  flex: none;
+  gap: 8px 16px;
+  align-items: center;
+}
+
+app-encabezado .mf-sub {
+  font-size: 0.9rem;
+}
+
+.mf-panel {
+  padding: 12px 16px;
+}
+
+.mf-panel-titulo {
+  margin-bottom: 8px;
+}
+
+.mf-cards {
+  gap: 8px;
+}
+
+.mf-card {
+  padding: 8px 14px;
+  gap: 0;
+}
+
+.mf-card-num {
+  font-size: 1.35rem;
+}
+
+.mf-card-etiq {
+  font-size: 0.74rem;
+}
+
+/* --- Botones más grandes y legibles ------------------------------------------ */
+
+.mf-btn {
+  min-height: 44px;
+  padding: 10px 22px;
+  font-size: 1rem;
+}
+
+.mf-btn-grande {
+  min-height: 48px;
+  padding: 12px 28px;
+  font-size: 1.08rem;
+}
+
+.mf-btn-chico {
+  min-height: 42px;
+  padding: 9px 18px;
+  font-size: 0.98rem;
+}
+
+.mf-btn-mini {
+  min-height: 40px;
+  padding: 8px 16px;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.mf-icono-btn {
+  width: 38px;
+  height: 38px;
+}
+
+/* --- Tablas con scroll interno y encabezado fijo ------------------------------ */
+
+.rm-tabla-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.rm-tabla-scroll .mf-tabla thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--color-panel);
+}
+
+/* Panel que reparte su alto: título fijo y lo de adentro scrollea. */
+.rm-panel-col {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* --- Nuevo reporte ---------------------------------------------------------- */
+
+.nc-grilla {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.nc-grilla > section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.nc-listas {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.nc-listas > .mf-lista {
+  min-height: 0;
+}
+
+.nc-lista-alta {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+}
+
+.nc-lado {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* «Generar» al pie de la columna derecha. */
+.nc-ejecutar {
+  margin-top: auto;
+  position: static;
+  box-shadow: 0 2px 8px rgba(30, 58, 138, 0.06);
+}
+
+/* --- Ejecuciones ------------------------------------------------------------ */
+
+.ej-grilla {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.ej-grilla > section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ej-lista {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+
+.ej-grilla > :first-child {
+  position: static;
+}
+
+.rm-log {
+  flex: none;
+}
+
+.rm-log pre {
+  max-height: 22vh;
+}
+
+/* --- Clientes --------------------------------------------------------------- */
+
+.cl-grilla {
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 10px;
+}
+
+.cl-grilla > section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* --- Pantalla ancha: las columnas llenan el alto ------------------------------ */
+
+@media (min-width: 1024px) {
+  .nc-grilla,
+  .ej-grilla,
+  .cl-grilla {
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .nc-listas {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .nc-lista-alta,
+  .ej-lista {
+    min-height: 0;
+    max-height: none;
+  }
+  .cl-grilla-con-panel {
+    align-items: stretch;
+  }
+  .cl-lado {
+    position: static;
+    max-height: none;
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
+
+/* Pantalla angosta (celular o ventana chica): no entra todo, así que el
+   contenido scrollea dentro del área principal (la ventana sigue quieta). */
+@media (max-width: 1023px) {
+  .mf-main {
+    overflow-y: auto;
+  }
+  .mf-main > router-outlet + *,
+  .ej-grilla > section,
+  .cl-grilla > section {
+    overflow: visible;
+    flex: none;
+  }
+  .nc-lista-alta,
+  .ej-lista {
+    max-height: 16rem;
+  }
+  .rm-tabla-scroll {
+    max-height: 60vh;
+  }
+  .nc-ejecutar {
+    position: sticky;
+    bottom: 0;
+  }
+}
