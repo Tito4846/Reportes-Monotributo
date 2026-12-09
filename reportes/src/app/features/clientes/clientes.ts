@@ -7,6 +7,7 @@ import { Encabezado } from '../../core/ui/encabezado';
 import type { Cliente } from '../../core/models';
 import { ClienteForm } from './cliente-form';
 import { leerClientesJson } from './clientes-json';
+import { idDeFicha, leerCorreosAcont } from '../../core/correos-acont';
 
 type Filtro = 'todos' | 'con_ficha' | 'a_buscar' | 'sin_mail';
 
@@ -178,7 +179,9 @@ type Filtro = 'todos' | 'con_ficha' | 'a_buscar' | 'sin_mail';
           aria-label="JSON de clientes" aria-describedby="cl-json-estado" [value]="json()" (input)="json.set($any($event.target).value)"
           [disabled]="importando()"></textarea>
         <div id="cl-json-estado" class="cl-json-estado" aria-live="polite">
-          @if (lecturaJson(); as l) {
+          @if (correosPegados(); as cp) {
+            <span>Mails de Acont: <b>{{ cp.total }}</b> fichas · <b>{{ cp.coinciden }}</b> de tus clientes.</span>
+          } @else if (lecturaJson(); as l) {
             @if (l.error) {
               <span class="cl-json-mal">{{ l.error }}</span>
             } @else {
@@ -199,7 +202,7 @@ type Filtro = 'todos' | 'con_ficha' | 'a_buscar' | 'sin_mail';
           @if (json()) {
             <button type="button" class="mf-btn-link" (click)="json.set('')" [disabled]="importando()">Limpiar</button>
           }
-          <button type="button" class="mf-btn" (click)="importarJson()" [disabled]="!lecturaJson()?.clientes?.length || importando()">
+          <button type="button" class="mf-btn" (click)="importarJson()" [disabled]="(!lecturaJson()?.clientes?.length && !correosPegados()) || importando()">
             {{ importando() ? 'Guardando…' : textoCargar() }}
           </button>
         </div>
@@ -287,6 +290,7 @@ export class Clientes {
       const partes = [`Se leyeron ${r.encontrados} clientes de Acont`];
       partes.push(r.agregados.length ? `${r.agregados.length} nuevos` : 'ninguno nuevo');
       if (r.conFicha.length) partes.push(`${r.conFicha.length} con la ficha ubicada`);
+      if (r.conMail.length) partes.push(`${r.conMail.length} con mail`);
       this.avisoJson.set({ nivel: 'ok', mensajes: [partes.join(' · ') + '.'] });
       this.claveAcont.set('');
     } catch (e) {
@@ -300,8 +304,22 @@ export class Clientes {
   protected readonly json = signal('');
   protected readonly importando = signal(false);
 
+  /** Lo pegado es la respuesta de Acont con los mails (correos_clientes). */
+  protected readonly correosPegados = computed(() => {
+    const t = this.json().trim();
+    if (!t.includes('correos_clientes')) return null;
+    try {
+      const correos = leerCorreosAcont(JSON.parse(t));
+      if (!correos) return null;
+      const ids = new Set(this.store.lista().map((c) => idDeFicha(c.url_ficha)).filter(Boolean));
+      return { datos: JSON.parse(t) as unknown, total: Object.keys(correos).length, coinciden: Object.keys(correos).filter((id) => ids.has(id)).length };
+    } catch {
+      return null;
+    }
+  });
+
   protected readonly lecturaJson = computed(() => {
-    if (!this.json().trim()) return null;
+    if (!this.json().trim() || this.correosPegados()) return null;
     try {
       const cuits = new Set(this.store.lista().map((c) => c.cuit));
       const clientes = leerClientesJson(this.json()).map((c) => ({ ...c, existe: cuits.has(c.cuit) }));
@@ -312,6 +330,7 @@ export class Clientes {
   });
 
   protected readonly textoCargar = computed(() => {
+    if (this.correosPegados()) return 'Cargar mails';
     const n = this.lecturaJson()?.clientes.length ?? 0;
     return n > 1 ? `Cargar ${n} clientes` : 'Cargar cliente';
   });
@@ -321,6 +340,16 @@ export class Clientes {
     this.importando.set(true);
     this.avisoJson.set(null);
     try {
+      const cp = this.correosPegados();
+      if (cp) {
+        const r = await this.store.correosAcont(cp.datos);
+        const m = [`Se cargó el mail de ${r.asignados.length} ${r.asignados.length === 1 ? 'cliente' : 'clientes'}${r.asignados.length ? ': ' + r.asignados.join(', ') : ''}.`];
+        if (r.soloEstudio) m.push(`${r.soloEstudio} tienen en Acont el mail del estudio: siguen sin mail propio.`);
+        if (r.sinCliente) m.push(`${r.sinCliente} son de clientes que todavía no están en la lista: se completan al traerlos de Acont.`);
+        this.avisoJson.set({ nivel: 'ok', mensajes: m });
+        this.json.set('');
+        return;
+      }
       const r = await this.store.importar(leerClientesJson(this.json()));
       const mensajes = [
         ...(r.agregados.length ? [`Se agregó: ${r.agregados.join(', ')}.`] : []),

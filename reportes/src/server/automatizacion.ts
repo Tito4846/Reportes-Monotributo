@@ -754,7 +754,7 @@ async function clienteDeFicha(page: Page, url: string, cuitEstudio: string): Pro
   if (!(await esFicha(page))) return null;
   await esperar(page, 1500);
   const datos = await page.evaluate((cuitEstudio) => {
-    const reCuit = /(\d{2})-?(\d{8})-?(\d)/g;
+    const reCuit = /\b(\d{2})-?(\d{8})-?(\d)\b/g;
     const texto = document.body.innerText;
     let cuit: string | null = null;
     for (let m = reCuit.exec(texto); m; m = reCuit.exec(texto)) {

@@ -1,7 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from './api.service';
-import type { Cliente, ResultadoImportacion, ResultadoTraerAcont } from '../models';
+import type { Cliente, ResultadoCorreosAcont, ResultadoImportacion, ResultadoTraerAcont } from '../models';
 
 /** Lista de clientes y la selección para procesar, compartidas entre pantallas. */
 @Injectable({ providedIn: 'root' })
@@ -45,6 +45,12 @@ export class ClientesStore {
 
   async traerDeAcont(cuitEstudio: string, password: string): Promise<ResultadoTraerAcont> {
     const r = await firstValueFrom(this.api.traerDeAcont(cuitEstudio, password));
+    this.lista.set(r.lista);
+    return r;
+  }
+
+  async correosAcont(datos: unknown): Promise<ResultadoCorreosAcont> {
+    const r = await firstValueFrom(this.api.correosAcont(datos));
     this.lista.set(r.lista);
     return r;
   }

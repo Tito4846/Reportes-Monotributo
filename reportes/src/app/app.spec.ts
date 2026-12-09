@@ -157,3 +157,16 @@ $ 8.255.830`);
     expect(sem[2]).toEqual({ nombre: 'Anual', ingresos: '$ 32.709.610', gastos: '$ 8.255.830' });
   });
 });
+
+describe('Correos de Acont', () => {
+  it('lee correos_clientes por id de ficha', async () => {
+    const { leerCorreosAcont, idDeFicha } = await import('./core/correos-acont');
+    const c = leerCorreosAcont({
+      status: { codigo: 200 },
+      body: { correos_clientes: { 'C5EB937C-8320-45cd-b795-5728ff7670e8': { user_pc__email: 'Ana@Mail.com' }, malo: { user_pc__email: 'x@y.com' } } },
+    });
+    expect(c).toEqual({ 'c5eb937c-8320-45cd-b795-5728ff7670e8': 'ana@mail.com' });
+    expect(idDeFicha('https://www.acont.app/estudio/clientes/ficha/c5eb937c-8320-45cd-b795-5728ff7670e8/')).toBe('c5eb937c-8320-45cd-b795-5728ff7670e8');
+    expect(leerCorreosAcont({ clientes: [] })).toBeNull();
+  });
+});

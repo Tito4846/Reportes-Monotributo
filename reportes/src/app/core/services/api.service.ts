@@ -8,6 +8,7 @@ import type {
   ResultadoImportacion,
   ResumenEjecucion,
   ResultadoTraerAcont,
+  ResultadoCorreosAcont,
   SolicitudProceso,
 } from '../models';
 
@@ -35,6 +36,11 @@ export class ApiService {
   /** El bot entra a Acont y trae todos los clientes del estudio (tarda: abre Chrome). */
   traerDeAcont(cuitEstudio: string, password: string) {
     return this.http.post<ResultadoTraerAcont>('/api/clientes/acont', { cuitEstudio, password });
+  }
+
+  /** Completa mails con los correos de Acont (la respuesta con `correos_clientes`). */
+  correosAcont(datos: unknown) {
+    return this.http.post<ResultadoCorreosAcont>('/api/clientes/correos-acont', datos);
   }
 
   eliminarCliente(cuit: string) {

@@ -1,7 +1,8 @@
 import express, { type Request, type Response } from 'express';
 import { CARPETA_SALIDA_DEFAULT, EMAIL_ESTUDIO } from './config';
 import { chromeInstalado } from './sistema';
-import { eliminarCliente, guardarCliente, importarClientes, leerClientes } from './clientes.store';
+import { aplicarCorreosAcont, eliminarCliente, guardarCliente, importarClientes, leerClientes } from './clientes.store';
+import { leerCorreosAcont } from '../app/core/correos-acont';
 import { estadoProceso, iniciarProceso, traerClientesDeAcont } from './automatizacion';
 import {
   corregirInterrumpida,
@@ -52,6 +53,18 @@ api.post(
   manejar(async (req, res) => {
     const lista = Array.isArray(req.body) ? req.body : req.body?.clientes;
     return res.json(await importarClientes(lista));
+  }),
+);
+
+/** Los mails de Acont (`correos_clientes`, por id de ficha) para completar los de los clientes. */
+api.post(
+  '/clientes/correos-acont',
+  manejar(async (req, res) => {
+    const correos = leerCorreosAcont(req.body);
+    if (!correos || !Object.keys(correos).length) {
+      return res.status(400).json({ error: 'No se encontraron correos de Acont (correos_clientes) en lo pegado.' });
+    }
+    return res.json(await aplicarCorreosAcont(correos));
   }),
 );
 
