@@ -95,3 +95,29 @@ export interface MailParaGmail {
   /** Respaldo en texto plano. */
   texto: string;
 }
+
+/** Lo que trajo el bot del listado de clientes de Acont. */
+export interface ResultadoTraerAcont {
+  /** Cuántos clientes se leyeron del listado. */
+  encontrados: number;
+  /** Clientes a los que se les completó el mail con los correos de Acont. */
+  conMail: string[];
+  /** Nombres de los clientes nuevos. */
+  agregados: string[];
+  /** Ya estaban y se les guardó la ficha. */
+  conFicha: string[];
+  lista: Cliente[];
+}
+
+/** Resultado de completar los mails con los correos de Acont. */
+export interface ResultadoCorreosAcont {
+  /** Cuántos correos llegaron. */
+  recibidos: number;
+  /** Clientes a los que se les cargó el mail. */
+  asignados: string[];
+  /** Clientes cuyo mail en Acont es el del estudio (se dejan sin mail propio). */
+  soloEstudio: number;
+  /** Correos de fichas que todavía no están en la lista (se usan al traerlas de Acont). */
+  sinCliente: number;
+  lista: Cliente[];
+}

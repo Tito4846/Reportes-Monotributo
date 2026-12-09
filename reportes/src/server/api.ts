@@ -2,7 +2,7 @@ import express, { type Request, type Response } from 'express';
 import { CARPETA_SALIDA_DEFAULT, EMAIL_ESTUDIO } from './config';
 import { chromeInstalado } from './sistema';
 import { eliminarCliente, guardarCliente, importarClientes, leerClientes } from './clientes.store';
-import { estadoProceso, iniciarProceso } from './automatizacion';
+import { estadoProceso, iniciarProceso, traerClientesDeAcont } from './automatizacion';
 import {
   corregirInterrumpida,
   eliminarEjecucion,
@@ -12,6 +12,15 @@ import {
   rutaArchivo,
 } from './ejecuciones';
 import { pegadoDisponible, pegarEnGmail } from './pegado';
+import {
+  EJEMPLO_DEUDA,
+  EJEMPLO_ENCABEZADO,
+  EJEMPLO_GRAFICO,
+  EJEMPLO_SITUACION,
+  htmlDeuda,
+  htmlGrafico,
+  htmlSituacion,
+} from './paneles';
 import type { EstadoSistema, Proceso, SolicitudProceso } from '../app/core/models';
 
 export const api = express.Router();
@@ -43,6 +52,19 @@ api.post(
   manejar(async (req, res) => {
     const lista = Array.isArray(req.body) ? req.body : req.body?.clientes;
     return res.json(await importarClientes(lista));
+  }),
+);
+
+/** Entra a Acont con el CUIT y la clave del estudio y trae todos sus clientes. */
+api.post(
+  '/clientes/acont',
+  manejar(async (req, res) => {
+    const cuit = String(req.body?.cuitEstudio ?? '').replace(/\D/g, '');
+    const password = String(req.body?.password ?? '');
+    if (cuit.length !== 11 || !password) {
+      return res.status(400).json({ error: 'Completá el CUIT del estudio (11 dígitos) y la contraseña de Acont.' });
+    }
+    return res.json(await traerClientesDeAcont(cuit, password));
   }),
 );
 
@@ -151,4 +173,24 @@ api.post('/mail/pegar', (req, res) => {
     return;
   }
   res.status(202).json({ ok: true });
+});
+
+// ---------- Paneles del reporte ----------
+
+/** Vista previa de los paneles propios con datos de ejemplo: /api/paneles/ejemplo/situacion|deuda|grafico */
+api.get('/paneles/ejemplo/:panel', (req, res) => {
+  const panel = String(req.params['panel']);
+  const html =
+    panel === 'situacion'
+      ? htmlSituacion(EJEMPLO_SITUACION, EJEMPLO_ENCABEZADO)
+      : panel === 'deuda'
+        ? htmlDeuda(EJEMPLO_DEUDA, EJEMPLO_ENCABEZADO)
+        : panel === 'grafico'
+          ? htmlGrafico(EJEMPLO_GRAFICO, EJEMPLO_ENCABEZADO)
+          : null;
+  if (!html) {
+    res.status(404).json({ error: 'Panel desconocido: situacion, deuda o grafico.' });
+    return;
+  }
+  res.type('html').send(html);
 });

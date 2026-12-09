@@ -123,6 +123,7 @@ type Filtro = 'todos' | 'con_ficha' | 'a_buscar' | 'sin_mail';
               <p class="mf-tenue m-0 text-sm">Tocá uno para editarlo.</p>
               <button type="button" class="mf-btn w-full" (click)="abrir(null)">+ Nuevo cliente</button>
             </section>
+            <ng-container *ngTemplateOutlet="cuadroAcont" />
             <ng-container *ngTemplateOutlet="cuadroJson" />
           }
         </aside>
@@ -130,10 +131,39 @@ type Filtro = 'todos' | 'con_ficha' | 'a_buscar' | 'sin_mail';
     </div>
 
     @if (!anchoGrande()) {
-      <div class="mt-4"><ng-container *ngTemplateOutlet="cuadroJson" /></div>
+      <ng-container *ngTemplateOutlet="cuadroAcont" />
+      <ng-container *ngTemplateOutlet="cuadroJson" />
     }
 
     <!-- Pegar clientes en JSON: se ve qué detectó y se guarda con «Cargar». -->
+    <!-- Traer de Acont: el bot entra con el CUIT y la clave del estudio y carga todos sus clientes. -->
+    <ng-template #cuadroAcont>
+      <section class="mf-panel cl-json" aria-labelledby="t-acont">
+        <header class="cl-json-cab">
+          <span class="cl-json-icono" aria-hidden="true">⇣</span>
+          <div>
+            <h2 id="t-acont">Traer de Acont</h2>
+            <p>Carga todos los clientes del estudio con su ficha.</p>
+          </div>
+        </header>
+        <form class="flex flex-col gap-2" (submit)="$event.preventDefault(); traerDeAcont()" novalidate>
+          <input class="mf-input mono" inputmode="numeric" autocomplete="username" placeholder="CUIT del estudio" aria-label="CUIT del estudio"
+            [value]="cuitEstudio()" (input)="cuitEstudio.set($any($event.target).value)" [disabled]="trayendo()" />
+          <input class="mf-input" type="password" autocomplete="current-password" placeholder="Contraseña de Acont" aria-label="Contraseña de Acont"
+            [value]="claveAcont()" (input)="claveAcont.set($any($event.target).value)" [disabled]="trayendo()" />
+          <button type="submit" class="mf-btn mf-btn-chico inline-flex items-center justify-center gap-2" [disabled]="trayendo() || !puedeTraer()" [attr.aria-busy]="trayendo()">
+            @if (trayendo()) {
+              <span class="inline-block h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-white/40 border-t-white" aria-hidden="true"></span>
+              Trayendo clientes…
+            } @else {
+              Traer clientes
+            }
+          </button>
+          <span class="mf-tenue text-xs">{{ trayendo() ? 'Se abre Chrome: no lo cierres.' : 'La contraseña no se guarda.' }}</span>
+        </form>
+      </section>
+    </ng-template>
+
     <ng-template #cuadroJson>
       <section class="mf-panel cl-json" aria-labelledby="t-json">
         <header class="cl-json-cab">
@@ -242,6 +272,30 @@ export class Clientes {
     queueMicrotask(() => this.formAbierto.set(true));
   }
 
+  // ---------- Traer de Acont ----------
+  protected readonly cuitEstudio = signal(cuitRecordado());
+  protected readonly claveAcont = signal('');
+  protected readonly trayendo = signal(false);
+  protected readonly puedeTraer = computed(() => this.cuitEstudio().replace(/\D/g, '').length === 11 && !!this.claveAcont());
+
+  protected async traerDeAcont() {
+    if (!this.puedeTraer() || this.trayendo()) return;
+    this.trayendo.set(true);
+    this.avisoJson.set(null);
+    try {
+      const r = await this.store.traerDeAcont(this.cuitEstudio().replace(/\D/g, ''), this.claveAcont());
+      const partes = [`Se leyeron ${r.encontrados} clientes de Acont`];
+      partes.push(r.agregados.length ? `${r.agregados.length} nuevos` : 'ninguno nuevo');
+      if (r.conFicha.length) partes.push(`${r.conFicha.length} con la ficha ubicada`);
+      this.avisoJson.set({ nivel: 'ok', mensajes: [partes.join(' · ') + '.'] });
+      this.claveAcont.set('');
+    } catch (e) {
+      this.avisoJson.set({ nivel: 'error', mensajes: [mensajeDeError(e)] });
+    } finally {
+      this.trayendo.set(false);
+    }
+  }
+
   // ---------- Cargar desde JSON ----------
   protected readonly json = signal('');
   protected readonly importando = signal(false);
@@ -279,5 +333,16 @@ export class Clientes {
     } finally {
       this.importando.set(false);
     }
+  }
+}
+
+/** El CUIT del estudio que quedó del último reporte (Nuevo reporte lo recuerda). */
+function cuitRecordado(): string {
+  try {
+    const r = JSON.parse(globalThis.localStorage?.getItem('rm-ultimo-reporte') ?? 'null') as { cuitEstudio?: string } | null;
+    const c = r?.cuitEstudio ?? '';
+    return c.length === 11 ? `${c.slice(0, 2)}-${c.slice(2, 10)}-${c.slice(10)}` : c;
+  } catch {
+    return '';
   }
 }

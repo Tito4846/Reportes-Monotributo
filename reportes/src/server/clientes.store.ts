@@ -1,7 +1,9 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { DATA_DIR, DOMINIOS_ACONT, RUTA_CLIENTES } from './config';
-import type { Cliente, ResultadoImportacion } from '../app/core/models';
+import { join } from 'node:path';
+import { DATA_DIR, DOMINIOS_ACONT, EMAIL_ESTUDIO, RUTA_CLIENTES } from './config';
+import { dominio, idDeFicha, type CorreosAcont } from '../app/core/correos-acont';
+import type { Cliente, ResultadoCorreosAcont, ResultadoImportacion, ResultadoTraerAcont } from '../app/core/models';
 
 async function asegurarArchivo(): Promise<void> {
   if (!existsSync(RUTA_CLIENTES)) {
@@ -102,6 +104,36 @@ export async function importarClientes(lista: Partial<Cliente>[]): Promise<Resul
   return { agregados, actualizados, lista: clientes };
 }
 
+/**
+ * Los clientes que el bot trajo del listado de Acont: los nuevos se agregan;
+ * a los que ya estaban solo se les guarda la ficha (nombre y mail quedan como
+ * los cargó el estudio).
+ */
+export async function sumarClientesDeAcont(lista: Partial<Cliente>[]): Promise<ResultadoTraerAcont> {
+  const clientes = await leerClientes();
+  const agregados: string[] = [];
+  const conFicha: string[] = [];
+  for (const crudo of lista) {
+    let n: Cliente;
+    try {
+      n = normalizarCliente(crudo);
+    } catch {
+      continue;
+    }
+    const existente = clientes.find((x) => x.cuit === n.cuit);
+    if (!existente) {
+      clientes.push(n);
+      agregados.push(n.nombre);
+    } else if (n.url_ficha && existente.url_ficha !== n.url_ficha) {
+      existente.url_ficha = n.url_ficha;
+      conFicha.push(existente.nombre);
+    }
+  }
+  clientes.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  await escribirClientes(clientes);
+  return { encontrados: lista.length, agregados, conFicha, conMail: [], lista: clientes };
+}
+
 /** La guarda el bot cuando encuentra la ficha de un cliente en Acont. */
 export async function guardarUrlFicha(cuit: string, url: string | undefined): Promise<void> {
   const clientes = await leerClientes();
@@ -116,4 +148,61 @@ export async function eliminarCliente(cuit: string): Promise<Cliente[]> {
   const clientes = (await leerClientes()).filter((c) => c.cuit !== cuit);
   await escribirClientes(clientes);
   return clientes;
+}
+
+// ---------------------------------------------------------------------------
+// Mails de Acont (correos_clientes): por id de ficha
+// ---------------------------------------------------------------------------
+
+/** Se guardan todos los que se recibieron: los de clientes que todavía no
+ * están en la lista se aplican cuando se traen de Acont. */
+const RUTA_CORREOS = join(DATA_DIR, 'correos_acont.json');
+
+async function leerCorreosGuardados(): Promise<CorreosAcont> {
+  try {
+    return existsSync(RUTA_CORREOS) ? (JSON.parse(await readFile(RUTA_CORREOS, 'utf-8')) as CorreosAcont) : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Completa el mail de los clientes cuya ficha figura en los correos de Acont.
+ * Nunca pisa un mail ya cargado, y no usa los del propio estudio (el que
+ * figura cuando el cliente no tiene mail propio en Acont): con esos el reporte
+ * se sigue armando para el estudio.
+ */
+export async function aplicarCorreosAcont(nuevos: CorreosAcont = {}): Promise<ResultadoCorreosAcont> {
+  const todos = { ...(await leerCorreosGuardados()), ...nuevos };
+  if (Object.keys(nuevos).length) {
+    await mkdir(DATA_DIR, { recursive: true });
+    await writeFile(RUTA_CORREOS, JSON.stringify(todos, null, 2), 'utf-8');
+  }
+  const delEstudio = dominio(EMAIL_ESTUDIO);
+  const clientes = await leerClientes();
+  const asignados: string[] = [];
+  let soloEstudio = 0;
+  const conFicha = new Set<string>();
+  for (const c of clientes) {
+    const id = idDeFicha(c.url_ficha);
+    if (!id) continue;
+    conFicha.add(id);
+    const mail = todos[id];
+    if (!mail) continue;
+    if (dominio(mail) === delEstudio) {
+      soloEstudio++;
+      continue;
+    }
+    if (c.email) continue;
+    c.email = mail;
+    asignados.push(c.nombre);
+  }
+  if (asignados.length) await escribirClientes(clientes);
+  return {
+    recibidos: Object.keys(nuevos).length,
+    asignados,
+    soloEstudio,
+    sinCliente: Object.keys(nuevos).filter((id) => !conFicha.has(id)).length,
+    lista: clientes,
+  };
 }

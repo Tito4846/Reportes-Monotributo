@@ -1,7 +1,6 @@
-import { Component, ElementRef, PLATFORM_ID, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { Component, PLATFORM_ID, computed, effect, inject, signal, untracked } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom, map } from 'rxjs';
 import { CuitPipe } from '../../core/cuit';
@@ -117,7 +116,6 @@ const CLAVE_SUBIDOS = 'rm-subidos-gmail';
                           </td>
                           <td class="!whitespace-normal">
                             <div class="flex flex-wrap items-center gap-1.5">
-                              <button type="button" class="mf-btn mf-btn-suave mf-btn-mini" (click)="verMail(p, r)">Ver mail</button>
                               <button type="button" class="mf-btn mf-btn-mini ej-gmail" (click)="subir(p, r)" [disabled]="subiendo() === r.cuit"
                                 [title]="r.mail?.para ? 'Abre Gmail con un mail a ' + r.mail?.para : 'Abre Gmail con el mail copiado'">
                                 {{ subiendo() === r.cuit ? 'Copiando…' : '✉ Subir a Gmail' }}
@@ -173,32 +171,6 @@ const CLAVE_SUBIDOS = 'rm-subidos-gmail';
       </div>
     </div>
 
-    <!-- Ver mail -->
-    <dialog #dialogo class="mf-dialogo w-[min(52rem,calc(100vw-2rem))]" aria-labelledby="t-mail" (close)="mail.set(null)">
-      @if (mail(); as m) {
-        <div class="flex max-h-[85vh] flex-col">
-          <div class="flex items-start gap-3 border-b border-borde px-5 py-3">
-            <div class="min-w-0 flex-1">
-              <h2 id="t-mail" class="m-0 text-base font-extrabold">{{ m.mail.asunto }}</h2>
-              <dl class="ej-meta m-0 mt-1 text-sm">
-                <dt>De</dt><dd>{{ m.mail.cuenta }}</dd>
-                <dt>Para</dt><dd>{{ m.mail.para }}</dd>
-                @if (m.mail.cc) { <dt>CC</dt><dd>{{ m.mail.cc }}</dd> }
-              </dl>
-            </div>
-            <button type="button" class="mf-icono-btn" (click)="cerrarMail()" aria-label="Cerrar">✕</button>
-          </div>
-          <iframe class="ej-vista min-h-0 flex-1" sandbox="" title="Vista previa del mail" [srcdoc]="m.vista"></iframe>
-          <div class="flex flex-wrap items-center justify-end gap-2 border-t border-borde px-5 py-3">
-            <span class="mf-tenue mr-auto text-xs">
-              {{ proc.sistema()?.pegadoAutomatico ? 'Se pega solo en Gmail.' : 'En Gmail: Ctrl + V.' }}
-            </span>
-            <a class="mf-btn mf-btn-suave mf-btn-chico" [href]="m.eml" [attr.download]="'reporte - ' + m.r.nombre + '.eml'">Descargar .eml</a>
-            <button type="button" class="mf-btn mf-btn-chico ej-gmail" (click)="subir(m.p, m.r)" [disabled]="subiendo() === m.r.cuit">✉ Subir a Gmail</button>
-          </div>
-        </div>
-      }
-    </dialog>
   `,
 })
 export class Ejecuciones {
@@ -206,9 +178,7 @@ export class Ejecuciones {
   private readonly api = inject(ApiService);
   private readonly avisos = inject(AvisosService);
   private readonly router = inject(Router);
-  private readonly sanitizer = inject(DomSanitizer);
   private readonly enNavegador = isPlatformBrowser(inject(PLATFORM_ID));
-  private readonly dialogo = viewChild<ElementRef<HTMLDialogElement>>('dialogo');
 
   protected readonly idElegido = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id'))), { initialValue: null });
 
@@ -216,7 +186,6 @@ export class Ejecuciones {
   private readonly delDisco = signal<Proceso | null>(null);
   protected readonly cargando = signal(false);
   protected readonly subiendo = signal<string | null>(null);
-  protected readonly mail = signal<{ p: Proceso; r: ResultadoCliente; mail: MailParaGmail; vista: SafeHtml; eml: string } | null>(null);
   /** «idEjecucion/cuit» de los mails ya subidos a Gmail desde esta PC. */
   private readonly subidos = signal<ReadonlySet<string>>(new Set());
   private readonly cacheMails = new Map<string, MailParaGmail>();
@@ -314,28 +283,6 @@ export class Ejecuciones {
       this.cacheMails.set(clave, m);
     }
     return m;
-  }
-
-  protected async verMail(p: Proceso, r: ResultadoCliente) {
-    try {
-      const m = await this.traerMail(p, r);
-      this.mail.set({
-        p,
-        r,
-        mail: m,
-        // HTML propio (lo arma el servidor), en un iframe sin permisos.
-        vista: this.sanitizer.bypassSecurityTrustHtml(`<body style="margin:16px">${m.html}</body>`),
-        eml: this.urlArchivo(p, r, 'mail'),
-      });
-      const d = this.dialogo()?.nativeElement;
-      if (d && !d.open) d.showModal();
-    } catch (e) {
-      this.avisos.mostrar('error', mensajeDeError(e));
-    }
-  }
-
-  protected cerrarMail() {
-    this.dialogo()?.nativeElement.close();
   }
 
   protected async subir(p: Proceso, r: ResultadoCliente) {

@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium, type Page } from 'playwright-core';
 import {
@@ -7,15 +7,19 @@ import {
   ARCHIVOS_REPORTE,
   CARPETA_PERFIL_BOT,
   CARPETA_SALIDA_DEFAULT,
+  ACONT_APP,
   EMAIL_CC,
   EMAIL_ESTUDIO,
   URL_CLIENTES_ACONT,
   URL_LOGIN_ACONT,
 } from './config';
-import { guardarUrlFicha } from './clientes.store';
+import { aplicarCorreosAcont, guardarUrlFicha, sumarClientesDeAcont } from './clientes.store';
+import { leerCorreosAcont, type CorreosAcont } from '../app/core/correos-acont';
 import { guardarEjecucion, type DatosMail } from './ejecuciones';
+import { leerDeuda, leerSemestres, leerSituacion, type DatosGrafico } from './ficha-texto';
+import { htmlDeuda, htmlGrafico, htmlSituacion, renderizarPaneles } from './paneles';
 import { armarEml, armarHtml, mesEspanol, nuevosCids, type ImagenInline } from './correo';
-import type { ArchivoReporte, Cliente, Proceso, ResultadoCliente } from '../app/core/models';
+import type { ArchivoReporte, Cliente, Proceso, ResultadoCliente, ResultadoTraerAcont } from '../app/core/models';
 
 /**
  * Port a TypeScript de `proceso_cliente` y `ejecutar_procesamiento` de ReMono.py.
@@ -76,12 +80,12 @@ async function ignorar<T>(fn: () => Promise<T>): Promise<T | undefined> {
 // Login y búsqueda de la ficha
 // ---------------------------------------------------------------------------
 
-async function iniciarSesion(page: Page, cuit: string, password: string) {
-  log('Iniciando sesión en Acont...');
+async function iniciarSesion(page: Page, cuit: string, password: string, registrar: (m: string) => void = log) {
+  registrar('Iniciando sesión en Acont...');
   await page.goto(URL_LOGIN_ACONT);
   await esperar(page, 2000);
   if (!(await page.locator('#id_username').isVisible())) {
-    log('Sesión ya iniciada en el perfil del bot.');
+    registrar('Sesión ya iniciada en el perfil del bot.');
     return;
   }
   await page.locator('#id_username').fill(cuit);
@@ -93,7 +97,7 @@ async function iniciarSesion(page: Page, cuit: string, password: string) {
   if (await ignorar(() => page.locator('#id_username').isVisible())) {
     throw new Error('Acont no aceptó el CUIT o la contraseña del estudio. Revisalos y volvé a intentar.');
   }
-  log('Sesión iniciada.');
+  registrar('Sesión iniciada.');
 }
 
 /** ¿La página abierta es una ficha de cliente (tiene el reporte)? */
@@ -199,7 +203,7 @@ async function abrirFicha(page: Page, cliente: Cliente): Promise<void> {
  * texto sin importar si es botón, link o pestaña, ni tildes/mayúsculas; si el
  * detalle ya está a la vista, no hace falta tocarlo.
  */
-async function capturarDeuda(page: Page, rutaPng: string): Promise<void> {
+async function capturarDeuda(page: Page, rutaPng: string): Promise<string> {
   const areaDeuda = page.locator('#mostrar_estructura_deuda');
 
   if (!(await ignorar(() => areaDeuda.isVisible()))) {
@@ -253,6 +257,90 @@ async function capturarDeuda(page: Page, rutaPng: string): Promise<void> {
   );
   await esperar(page, 1500);
   await areaDeuda.screenshot({ path: rutaPng });
+  return (await ignorar(() => areaDeuda.innerText())) ?? '';
+}
+
+/**
+ * Los valores mes a mes del gráfico de facturación, leídos del Chart.js de la
+ * página (los mismos números que dibuja Acont). Vacío si no se pueden leer.
+ */
+async function leerGraficoMensual(page: Page): Promise<Pick<DatosGrafico, 'meses' | 'series'>> {
+  const datos = await ignorar(() =>
+    page.evaluate(() => {
+      type Instancia = { canvas?: HTMLCanvasElement; data?: { labels?: unknown[]; datasets?: { label?: string; data?: unknown[] }[] } };
+      const C = (window as unknown as { Chart?: { instances?: Record<string, Instancia> | Instancia[] } }).Chart;
+      const todas: Instancia[] = C?.instances ? Object.values(C.instances) : [];
+      const visibles = todas.filter((c) => c.data?.datasets?.length && c.data.labels?.length);
+      const enArea = visibles.filter((c) => c.canvas?.closest('#area_graficos_h'));
+      const lista = enArea.length ? enArea : visibles;
+      // La que tiene «Emitida»; si no, la de más meses.
+      const elegida =
+        lista.find((c) => c.data!.datasets!.some((d) => /emitid/i.test(d.label ?? ''))) ??
+        lista.sort((a, b) => b.data!.labels!.length - a.data!.labels!.length)[0];
+      if (!elegida) return null;
+      const num = (v: unknown) => {
+        const n = typeof v === 'number' ? v : typeof v === 'object' && v && 'y' in v ? Number((v as { y: unknown }).y) : Number(v);
+        return Number.isFinite(n) ? n : 0;
+      };
+      return {
+        meses: elegida.data!.labels!.map((l) => (Array.isArray(l) ? l.join(' ') : String(l))),
+        series: elegida.data!.datasets!.map((d) => ({ nombre: d.label ?? '', valores: (d.data ?? []).map(num) })),
+      };
+    }),
+  );
+  return datos ?? { meses: [], series: [] };
+}
+
+interface TextosFicha {
+  textoSituacion: string;
+  textoGrafico: string;
+  mensual: Pick<DatosGrafico, 'meses' | 'series'>;
+  textoComposicion: string;
+}
+
+async function armarPaneles(
+  page: Page,
+  cliente: Cliente,
+  ruta: (a: ArchivoReporte) => string,
+  t: TextosFicha,
+  avisos: string[],
+): Promise<void> {
+  const enc = { nombre: cliente.nombre, cuit: cliente.cuit, fecha: new Date() };
+  const trabajos: { archivo: ArchivoReporte; html: string; ruta: string }[] = [];
+  const temporal = (a: ArchivoReporte) => ruta(a).replace(/\.png$/, '.panel.png');
+  const faltan: string[] = [];
+
+  const sit = leerSituacion(t.textoSituacion);
+  if (sit.facturacion.acumulado || sit.pagos.estado) {
+    trabajos.push({ archivo: 'estado', html: htmlSituacion(sit, enc), ruta: temporal('estado') });
+  } else faltan.push('situación');
+
+  const graf: DatosGrafico = { semestres: leerSemestres(t.textoGrafico), ...t.mensual };
+  if (graf.series.length && graf.meses.length) {
+    trabajos.push({ archivo: 'grafico', html: htmlGrafico(graf, enc), ruta: temporal('grafico') });
+  } else faltan.push('gráfico');
+
+  if (t.textoComposicion) {
+    const deu = leerDeuda(t.textoComposicion);
+    if (deu.periodos.length || deu.total) {
+      trabajos.push({ archivo: 'deuda', html: htmlDeuda(deu, enc), ruta: temporal('deuda') });
+    } else faltan.push('deuda');
+  }
+
+  try {
+    await renderizarPaneles(page.context(), trabajos);
+    for (const tr of trabajos) {
+      if (existsSync(tr.ruta)) await rename(tr.ruta, ruta(tr.archivo));
+    }
+  } catch (e) {
+    faltan.push(...trabajos.map((x) => x.archivo));
+    log(`⚠ ${cliente.nombre}: no se pudieron dibujar los paneles (${(e as Error).message.split('\n')[0]}).`);
+  }
+  if (faltan.length) {
+    const msg = `Se usó la captura de Acont para: ${faltan.join(', ')} (no se pudieron leer sus datos).`;
+    avisos.push(msg);
+    log(`⚠ ${cliente.nombre}: ${msg}`);
+  }
 }
 
 async function procesarCliente(cliente: Cliente, carpetaBase: string, page: Page): Promise<ResultadoCliente> {
@@ -345,6 +433,7 @@ async function procesarCliente(cliente: Cliente, carpetaBase: string, page: Page
   const areaExportar = page.locator('#area_exportar_reporte');
   await areaExportar.waitFor({ state: 'attached' });
   await areaExportar.screenshot({ path: ruta('estado') });
+  const textoSituacion = (await ignorar(() => areaExportar.innerText())) ?? '';
 
   // CAPTURA 2: GRÁFICO
   await page.locator('#slider_new_round_analisis').click({ force: true });
@@ -358,19 +447,26 @@ async function procesarCliente(cliente: Cliente, carpetaBase: string, page: Page
   const areaGrafico = page.locator('#area_graficos_h');
   await areaGrafico.waitFor({ state: 'attached' });
   await areaGrafico.screenshot({ path: ruta('grafico') });
+  const textoGrafico = (await ignorar(() => areaGrafico.innerText())) ?? '';
+  const mensual = await leerGraficoMensual(page);
 
   // CAPTURA 3: DEUDA (si falla, el reporte sale igual con el importe y un aviso)
   const textoDeuda = ((await ignorar(() => page.locator('#card_deuda_debe').innerText())) ?? '').trim();
+  let textoComposicion = '';
   if (textoDeuda && !/^\$\s*0,00$/.test(textoDeuda)) {
     deuda = textoDeuda;
     try {
-      await capturarDeuda(page, ruta('deuda'));
+      textoComposicion = await capturarDeuda(page, ruta('deuda'));
     } catch (e) {
       const msg = `No se pudo capturar el detalle de la deuda (${(e as Error).message.split('\n')[0]}). El mail menciona el importe sin la imagen.`;
       avisos.push(msg);
       log(`⚠ ${cliente.nombre}: ${msg}`);
     }
   }
+
+  // PANELES PROPIOS: la misma información dibujada por nosotros. Reemplazan a
+  // las capturas de Acont; si algo no se pudo leer, queda la captura.
+  await armarPaneles(page, cliente, ruta, { textoSituacion, textoGrafico, mensual, textoComposicion }, avisos);
 
   // ARMADO DEL MAIL (.eml, se abre como borrador en Outlook)
   let emailDestino = (cliente.email ?? '').trim();
@@ -551,5 +647,220 @@ async function ejecutar(opts: OpcionesProceso) {
     proceso.actual = null;
     proceso.fin = new Date().toISOString();
     await persistir();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Traer todos los clientes del estudio desde Acont
+// ---------------------------------------------------------------------------
+
+interface ClienteListado {
+  cuit: string;
+  nombre: string;
+  url: string;
+}
+
+/**
+ * Todos los clientes con ficha que se ven en la página actual del listado:
+ * por cada enlace a una ficha, su renglón (fila, tarjeta…) da el CUIT y el nombre.
+ */
+async function clientesDeLaPagina(page: Page): Promise<ClienteListado[]> {
+  return page.evaluate(() => {
+    const selector =
+      'a[href*="/clientes/ficha/"], [data-href*="/clientes/ficha/"], [data-url*="/clientes/ficha/"], [onclick*="/clientes/ficha/"]';
+    const reCuit = /\b(\d{2})-?(\d{8})-?(\d)\b/;
+    const urlDe = (el: Element): string | null => {
+      const crudo =
+        el.getAttribute('href') ?? el.getAttribute('data-href') ?? el.getAttribute('data-url') ?? el.getAttribute('onclick') ?? '';
+      const m = crudo.match(/[^'"\s]*\/clientes\/ficha\/[^'"\s]+/);
+      return m ? new URL(m[0], location.href).href : null;
+    };
+    const vistos = new Set<string>();
+    const lista: { cuit: string; nombre: string; url: string }[] = [];
+    for (const el of Array.from(document.querySelectorAll(selector))) {
+      const url = urlDe(el);
+      if (!url || vistos.has(url)) continue;
+      // El renglón: el contenedor más grande que solo tiene este enlace y muestra un CUIT.
+      let renglon: Element | null = null;
+      for (let nodo: Element | null = el, i = 0; nodo && i < 8; i++, nodo = nodo.parentElement) {
+        if (nodo !== el && nodo.querySelectorAll(selector).length > 1) break;
+        if (reCuit.test((nodo as HTMLElement).innerText ?? '')) renglon = nodo;
+      }
+      if (!renglon) continue;
+      const texto = (renglon as HTMLElement).innerText ?? '';
+      const m = reCuit.exec(texto)!;
+      const cuit = m[1] + m[2] + m[3];
+      const partes = [(el as HTMLElement).innerText ?? '', ...texto.split(/[\n\t]/)]
+        .map((t) => t.replace(/\s+/g, ' ').trim())
+        .filter((t) => /[a-záéíóúñ]{2}/i.test(t) && !reCuit.test(t))
+        .filter((t) => !/^(ver|ver ficha|ficha|abrir|editar|acciones?|detalle|ir)$/i.test(t));
+      if (!partes.length) continue;
+      vistos.add(url);
+      lista.push({ cuit, nombre: partes[0], url });
+    }
+    return lista;
+  });
+}
+
+/** Si el listado deja elegir cuántos mostrar, elige el máximo («Todos», 100…). */
+async function mostrarTodos(page: Page): Promise<void> {
+  await ignorar(async () => {
+    const select = page.locator('select[name$="_length"], select[aria-label*="mostrar" i], select[name*="per_page" i], select[name*="page_size" i]').first();
+    if (!(await select.isVisible())) return;
+    const opciones = await select.locator('option').evaluateAll((os) =>
+      os.map((o) => ({ valor: (o as HTMLOptionElement).value, texto: (o.textContent ?? '').trim() })),
+    );
+    const mejor =
+      opciones.find((o) => o.valor === '-1' || /todos|all/i.test(o.texto)) ??
+      opciones.sort((a, b) => Number(b.valor) - Number(a.valor))[0];
+    if (mejor) {
+      await select.selectOption(mejor.valor);
+      await esperar(page, 2500);
+    }
+  });
+}
+
+/** Pasa a la página siguiente del listado; false si no hay. */
+async function paginaSiguiente(page: Page): Promise<boolean> {
+  const candidatos = page
+    .locator('a, button, [role="button"], li')
+    .filter({ hasText: /^\s*(siguiente|próxima|proxima|next|›|»|>)\s*$/i });
+  const n = await candidatos.count();
+  for (let i = 0; i < n; i++) {
+    const c = candidatos.nth(i);
+    const deshabilitado = await ignorar(() =>
+      c.evaluate((el) => {
+        const e = el as HTMLElement;
+        const cerca = e.closest('li, .page-item, .paginate_button') ?? e;
+        return (
+          (e as HTMLButtonElement).disabled ||
+          e.getAttribute('aria-disabled') === 'true' ||
+          /disabled/.test(e.className + ' ' + cerca.className) ||
+          !e.offsetParent
+        );
+      }),
+    );
+    if (deshabilitado !== false) continue;
+    await c.click({ timeout: 5000 });
+    await esperar(page, 2500);
+    return true;
+  }
+  return false;
+}
+
+/** Abre una ficha y lee el CUIT y el nombre del cliente (respaldo del listado). */
+async function clienteDeFicha(page: Page, url: string, cuitEstudio: string): Promise<ClienteListado | null> {
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  if (!(await esFicha(page))) return null;
+  await esperar(page, 1500);
+  const datos = await page.evaluate((cuitEstudio) => {
+    const reCuit = /(\d{2})-?(\d{8})-?(\d)/g;
+    const texto = document.body.innerText;
+    let cuit: string | null = null;
+    for (let m = reCuit.exec(texto); m; m = reCuit.exec(texto)) {
+      const c = m[1] + m[2] + m[3];
+      if (c !== cuitEstudio) {
+        cuit = c;
+        break;
+      }
+    }
+    const genericos = /^(situaci[oó]n|pagos arca|facturaci[oó]n|pr[oó]xima|gr[aá]fico|composici[oó]n|datos|clientes?|ficha|inicio|men[uú]|acont)/i;
+    const candidatos = Array.from(
+      document.querySelectorAll<HTMLElement>('[class*="razon" i], [class*="nombre" i], [id*="nombre" i], h1, h2, h3, h4'),
+    )
+      .map((e) => e.innerText.replace(/\s+/g, ' ').trim())
+      .filter((t) => /[a-záéíóúñ]{2}/i.test(t) && t.length <= 80 && !genericos.test(t) && !/\d{2}-?\d{8}-?\d/.test(t));
+    return { cuit, nombre: candidatos[0] ?? null };
+  }, cuitEstudio);
+  if (!datos.cuit) return null;
+  return { cuit: datos.cuit, nombre: datos.nombre ?? `Cliente ${datos.cuit}`, url };
+}
+
+let trayendo = false;
+
+/**
+ * Entra a Acont con el CUIT y la clave del estudio y suma a la lista todos
+ * los clientes del listado, con su ficha ya ubicada. A los que ya estaban les
+ * guarda la ficha y respeta el nombre y el mail cargados.
+ */
+export async function traerClientesDeAcont(cuitEstudio: string, password: string): Promise<ResultadoTraerAcont> {
+  if (proceso.estado === 'corriendo') throw new Error('Hay un reporte en curso: esperá a que termine.');
+  if (trayendo) throw new Error('Ya se están trayendo los clientes de Acont.');
+  trayendo = true;
+  let contexto;
+  try {
+    contexto = await chromium.launchPersistentContext(CARPETA_PERFIL_BOT, {
+      channel: 'chrome',
+      headless: false,
+      args: ['--start-maximized'],
+      viewport: null,
+      ignoreDefaultArgs: ['--enable-automation'],
+    });
+  } catch (e) {
+    trayendo = false;
+    const msg = (e as Error).message;
+    throw new Error(
+      /Executable doesn't exist|channel/i.test(msg)
+        ? 'No se pudo abrir Google Chrome: instalalo y volvé a intentar.'
+        : /existing browser session|sesi[oó]n de navegador existente|closed/i.test(msg)
+          ? 'Ya hay un Chrome del bot abierto: cerralo y volvé a intentar.'
+          : `No se pudo abrir Chrome: ${msg.split('\n')[0]}`,
+    );
+  }
+  try {
+    const page = contexto.pages()[0] ?? (await contexto.newPage());
+    page.setDefaultTimeout(15000);
+
+    // Acont manda los mails de los clientes (correos_clientes) en una respuesta
+    // JSON aparte: se escuchan las respuestas y se toma la que los tenga.
+    const correos: CorreosAcont = {};
+    page.on('response', (resp) => {
+      if (!/json/i.test(resp.headers()['content-type'] ?? '')) return;
+      void resp
+        .text()
+        .then((t) => {
+          if (!t.includes('correos_clientes')) return;
+          Object.assign(correos, leerCorreosAcont(JSON.parse(t)) ?? {});
+        })
+        .catch(() => undefined);
+    });
+
+    await iniciarSesion(page, cuitEstudio, password, () => undefined);
+
+    await page.goto(URL_CLIENTES_ACONT, { waitUntil: 'domcontentloaded' });
+    await esperar(page, 3000);
+    await mostrarTodos(page);
+
+    const porUrl = new Map<string, ClienteListado>();
+    for (let vuelta = 0; vuelta < 100; vuelta++) {
+      const antes = porUrl.size;
+      for (const c of await clientesDeLaPagina(page)) porUrl.set(c.url, c);
+      if (porUrl.size === antes && vuelta > 0) break;
+      if (!(await paginaSiguiente(page))) break;
+    }
+
+    // Un CUIT, un cliente (el del estudio también puede aparecer: se descarta).
+    const porCuit = new Map<string, ClienteListado>();
+    for (const c of porUrl.values()) if (c.cuit !== cuitEstudio && !porCuit.has(c.cuit)) porCuit.set(c.cuit, c);
+    // Si el listado no mostró filas pero llegaron los correos, cada id es una
+    // ficha: se abre cada una y se leen su CUIT y su nombre.
+    if (!porCuit.size && Object.keys(correos).length) {
+      for (const id of Object.keys(correos)) {
+        const c = await ignorar(() => clienteDeFicha(page, `${ACONT_APP}/estudio/clientes/ficha/${id}/`, cuitEstudio));
+        if (c && !porCuit.has(c.cuit)) porCuit.set(c.cuit, c);
+      }
+    }
+    if (!porCuit.size) {
+      throw new Error(
+        'Entré a Acont pero no encontré clientes en el listado. Revisá que la dirección del listado sea la correcta (ACONT_URL_CLIENTES).',
+      );
+    }
+    const r = await sumarClientesDeAcont([...porCuit.values()].map((c) => ({ cuit: c.cuit, nombre: c.nombre, url_ficha: c.url })));
+    // Mails: los que llegaron ahora y los que ya se habían cargado (por id de ficha).
+    const m = await aplicarCorreosAcont(correos);
+    return { ...r, conMail: m.asignados, lista: m.lista };
+  } finally {
+    await ignorar(() => contexto.close());
+    trayendo = false;
   }
 }

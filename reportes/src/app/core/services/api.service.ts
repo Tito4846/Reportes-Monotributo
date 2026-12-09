@@ -7,6 +7,7 @@ import type {
   Proceso,
   ResultadoImportacion,
   ResumenEjecucion,
+  ResultadoTraerAcont,
   SolicitudProceso,
 } from '../models';
 
@@ -29,6 +30,11 @@ export class ApiService {
 
   importarClientes(lista: Partial<Cliente>[]) {
     return this.http.post<ResultadoImportacion>('/api/clientes/importar', lista);
+  }
+
+  /** El bot entra a Acont y trae todos los clientes del estudio (tarda: abre Chrome). */
+  traerDeAcont(cuitEstudio: string, password: string) {
+    return this.http.post<ResultadoTraerAcont>('/api/clientes/acont', { cuitEstudio, password });
   }
 
   eliminarCliente(cuit: string) {
