@@ -32,6 +32,11 @@ export const EMAIL_ESTUDIO = process.env['EMAIL_ESTUDIO'] || 'julian.sidders@est
 /** A quién va el reporte de un cliente que no tiene mail propio. */
 export const EMAIL_SIN_MAIL = process.env['EMAIL_SIN_MAIL'] || 'monotributistas@estudiopiccinini.com.ar';
 export const EMAIL_CC = process.env['EMAIL_CC'] || 'monotributistas@estudiopiccinini.com.ar';
+/**
+ * Remitente («De») que el bot elige en el borrador de Gmail. Tiene que estar
+ * configurado en la cuenta como «Enviar como». Vacío (REMITENTE_GMAIL=) = el de la cuenta.
+ */
+export const REMITENTE_GMAIL = (process.env['REMITENTE_GMAIL'] ?? 'monotributistas@estudiopiccinini.com.ar').trim().toLowerCase();
 
 /**
  * Acont: acont.com.ar es el sitio institucional; el login de estudios y las

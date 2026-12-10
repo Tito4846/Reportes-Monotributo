@@ -168,13 +168,16 @@
           <span class="campo-ayuda">No se guarda: solo se usa para entrar.</span>
         </label>
         <label class="campo">
-          <span class="campo-etiqueta">Tu Gmail</span>
+          <span class="campo-etiqueta">Gmail de los borradores</span>
           <span class="input-grupo">
-            <input #campoGmail class="input" type="email" autocomplete="email" [value]="gmail()"
-              (input)="gmail.set($any($event.target).value)" placeholder="tu.nombre@gmail.com"
+            <input #campoGmail class="input" type="email" autocomplete="off" list="cuentas-gmail" [value]="gmail()"
+              (input)="gmail.set($any($event.target).value)" (focus)="$any($event.target).select()" placeholder="{{ cuentas[0] }}"
               [attr.aria-invalid]="intentado() && !gmailValido()" />
+            <datalist id="cuentas-gmail">
+              @for (c of cuentas; track c) { <option [value]="c"></option> }
+            </datalist>
           </span>
-          <span class="campo-ayuda">Los mails quedan en sus Borradores.</span>
+          <span class="campo-ayuda">Los mails quedan en los Borradores de esa casilla.</span>
         </label>
       </div>
       <!-- 3 · Generar -->

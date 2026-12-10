@@ -1390,3 +1390,15 @@ app-ejecuciones > app-encabezado .encabezado, app-ejecuciones .encabezado { alig
 app-ejecuciones .encabezado h1 { font-size: 1.25rem; }
 app-ejecuciones .encabezado p { font-size: 0.8rem; margin-top: 0; }
 app-ejecuciones .encabezado .btn { --btn-alto: 2.3rem; min-height: 2.3rem; }
+
+/* Ejecuciones · casilla de Gmail donde quedan los borradores */
+.ej-cuenta { display: flex; align-items: center; gap: 0.4rem; font-size: 0.78rem; color: var(--color-tenue); white-space: nowrap; }
+.ej-cuenta .input { width: auto; max-width: 17rem; padding-top: 0.3rem; padding-bottom: 0.3rem; font-size: 0.8rem; }
+
+/* Ejecuciones · Gmail conectado y guía de configuración */
+.ej-conectada { cursor: pointer; border: 0; font: inherit; font-size: 0.75rem; }
+.config-gmail { padding: 1rem 1.25rem 1.25rem; display: flex; flex-direction: column; gap: 0.9rem; max-width: 34rem; }
+.config-gmail ol { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 0.45rem; font-size: 0.88rem; }
+.config-gmail-archivo { align-self: flex-start; cursor: pointer; }
+.config-gmail-nota { font-size: 0.8rem; color: var(--color-tenue); }
+.ej-prueba { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.78rem; color: var(--color-tenue); cursor: pointer; white-space: nowrap; }

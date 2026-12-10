@@ -48,6 +48,22 @@ export interface ResultadoCliente {
   avisos?: string[];
   /** A quién va el mail y con qué asunto. */
   mail?: { para: string; asunto: string };
+  /** Borrador creado en Gmail (API) o el motivo por el que no se pudo. */
+  borrador?: BorradorGmail;
+  error?: string;
+}
+
+/** Borrador de Gmail del mail de un cliente (users.drafts.create). */
+export interface BorradorGmail {
+  /** draft_id que devuelve Gmail ('' si falló). */
+  id: string;
+  /** Casilla en cuyos «Borradores» quedó. */
+  casilla: string;
+  url?: string;
+  /** Modo prueba: «Para» fue la casilla del operador, no el cliente. */
+  prueba?: boolean;
+  cuando: string;
+  /** Si no se pudo crear, por qué. */
   error?: string;
 }
 

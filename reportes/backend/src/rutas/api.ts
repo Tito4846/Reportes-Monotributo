@@ -1,6 +1,7 @@
 import express, { type Request, type Response } from 'express';
 import { CARPETA_SALIDA_DEFAULT } from '../config';
-import { gmailUsuario, guardarGmail } from '../datos/ajustes';
+import { gmailUsuario, guardarGmail, guardarModoPrueba, modoPrueba } from '../datos/ajustes';
+import { crearBorradorCliente } from '../mail/gmail-borradores';
 import { chromeInstalado } from '../sistema';
 import { buscarActualizacion, instalarActualizacion } from '../actualizacion';
 import { aplicarCorreosAcont, eliminarCliente, guardarCliente, importarClientes, leerClientes } from '../datos/clientes.store';
@@ -14,13 +15,13 @@ import {
   eliminarEjecucion,
   leerEjecucion,
   listarEjecuciones,
+  guardarEjecucion,
   mailParaGmail,
   rutaArchivo,
 } from '../datos/ejecuciones';
 import { pegadoDisponible, pegarEnGmail } from '../mail/pegado';
 import { readFile } from 'node:fs/promises';
-import { crearBorradorConChrome } from '../mail/gmail-chrome';
-import { guardarCredenciales, completarConexionGmail, crearBorrador, desconectarGmail, estadoGmail, urlConexionGmail } from '../mail/gmail-api';
+import { guardarCredenciales, completarConexionGmail, desconectarGmail, estadoGmail, urlConexionGmail } from '../mail/gmail-api';
 import {
   EJEMPLO_DEUDA,
   EJEMPLO_ENCABEZADO,
@@ -207,48 +208,75 @@ api.get(
 
 // ---------- Gmail ----------
 
-/** Gmail API: si hay credenciales y la cuenta está conectada, el mail sube como borrador. */
+/**
+ * Gmail API: con las credenciales de Google cargadas, cada casilla se conecta
+ * una vez (permiso en tu Chrome) y los borradores se guardan solos en ella.
+ */
 api.get('/gmail/estado', manejar(async (_req, res) => res.json(await estadoGmail())));
 
+/** Abre el permiso de Google para una casilla (?cuenta=… la sugiere). */
 api.get(
   '/gmail/conectar',
-  manejar(async (_req, res) => res.redirect(await urlConexionGmail(gmailUsuario()))),
+  manejar(async (req, res) => res.redirect(await urlConexionGmail(String(req.query['cuenta'] ?? '') || gmailUsuario()))),
 );
+
+const paginaGmail = (titulo: string, texto: string, ok: boolean) => `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${titulo}</title></head>
+<body style="font-family:Segoe UI,Arial,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;background:#f4f6f9">
+<div style="background:#fff;padding:28px 36px;border-radius:14px;box-shadow:0 4px 20px #0001;max-width:460px;text-align:center">
+<div style="font-size:40px">${ok ? '✅' : '⚠️'}</div><h2 style="margin:8px 0;color:#1f4e85">${titulo}</h2><p style="color:#444">${texto}</p></div>
+${ok ? '<script>setTimeout(()=>window.close(),2500)</script>' : ''}</body></html>`;
 
 api.get('/gmail/callback', async (req, res) => {
   const codigo = String(req.query['code'] ?? '');
   try {
-    if (!codigo) throw new Error(String(req.query['error'] ?? 'Google no devolvió el código.'));
-    await completarConexionGmail(codigo);
-    res.type('html').send('<p style="font-family:sans-serif">Gmail conectado. Ya podés cerrar esta pestaña.</p><script>setTimeout(()=>window.close(),1500)</script>');
+    if (!codigo) throw new Error(String(req.query['error'] ?? 'Google no devolvió el permiso.'));
+    // state: la casilla que se pidió conectar (se verifica que sea esa).
+    const cuenta = await completarConexionGmail(codigo, String(req.query['state'] ?? '') || undefined);
+    res.type('html').send(paginaGmail('Casilla conectada', `Los borradores ya se pueden guardar en <b>${cuenta}</b>. Podés cerrar esta pestaña y volver a la app.`, true));
   } catch (e) {
-    res.status(400).type('text').send(`No se pudo conectar Gmail: ${(e as Error).message}`);
+    const texto = String((e as Error).message);
+    // Proyecto de Google Cloud sin la Gmail API habilitada: se ofrece el enlace para habilitarla.
+    const proyecto = /has not been used in project (\d+)|project[=\s](\d+).*disabled/i.exec(texto);
+    if (proyecto) {
+      const url = `https://console.cloud.google.com/apis/library/gmail.googleapis.com?project=${proyecto[1] ?? proyecto[2]}`;
+      res.status(400).type('html').send(
+        paginaGmail(
+          'Falta habilitar la Gmail API',
+          `En tu proyecto de Google Cloud la Gmail API está apagada.<br><br><a href="${url}" target="_blank" rel="noopener" style="display:inline-block;background:#1f4e85;color:#fff;padding:9px 16px;border-radius:8px;text-decoration:none">Habilitar la Gmail API</a><br><br>Tocá «Habilitar», esperá 2 o 3 minutos y en la app volvé a tocar «Conectar».`,
+          false,
+        ),
+      );
+      return;
+    }
+    const msg = texto.replace(/[<>&]/g, '');
+    res.status(400).type('html').send(paginaGmail('No se pudo conectar', `${msg}<br><br>Volvé a la app y tocá «Conectar» de nuevo.`, false));
   }
 });
 
-api.post('/gmail/credenciales', manejar(async (req, res) => { await guardarCredenciales(req.body); return res.json({ ok: true }); }));
+api.post('/gmail/credenciales', manejar(async (req, res) => { await guardarCredenciales(req.body); return res.json(await estadoGmail()); }));
 
-/** Guarda el Gmail del usuario (desde Nuevo reporte). */
+/** Guarda la casilla donde quedan los borradores (Nuevo reporte / Ejecuciones). */
 api.put('/gmail/cuenta', manejar(async (req, res) => { guardarGmail(String(req.body?.gmail ?? '')); return res.json({ cuenta: gmailUsuario() }); }));
 
-api.post('/gmail/desconectar', manejar(async (_req, res) => { await desconectarGmail(); return res.json(await estadoGmail()); }));
+/** Quita el permiso de una casilla (body.cuenta). */
+api.post('/gmail/desconectar', manejar(async (req, res) => { await desconectarGmail(String(req.body?.cuenta ?? '') || undefined); return res.json(await estadoGmail()); }));
 
-/** Sube el reporte.eml del cliente a Borradores de Gmail. */
+/** Modo prueba: los borradores van «Para» la casilla del operador. */
+api.get('/gmail/prueba', (_req, res) => { res.json({ activo: modoPrueba() }); });
+api.put('/gmail/prueba', manejar(async (req, res) => { guardarModoPrueba(req.body?.activo === true); return res.json({ activo: modoPrueba() }); }));
+
+/** Guarda el mail del cliente como borrador en la casilla elegida (API de Gmail, sin abrir nada). */
 api.post(
   '/ejecuciones/:id/borrador/:cuit',
   manejar(async (req, res) => {
     const p = await buscarEjecucion(String(req.params['id']));
-    const cuit = String(req.params['cuit']);
-    // Con la Gmail API conectada se usa la API; si no, el Chrome del bot (sin configurar nada).
-    if ((await estadoGmail()).conectado) {
-      const ruta = p && rutaArchivo(p, cuit, 'mail');
-      if (!ruta) return res.status(404).json({ error: 'El mail de ese cliente no está.' });
-      return res.json(await crearBorrador(await readFile(ruta, 'utf-8')));
-    }
-    const mail = p && (await mailParaGmail(p, cuit));
-    if (!mail) return res.status(404).json({ error: 'El mail de ese cliente no está.' });
-    await crearBorradorConChrome(mail, () => estadoProceso().estado === 'corriendo');
-    return res.json({ id: '', url: '' });
+    const r = p?.resultados.find((x) => x.cuit === String(req.params['cuit']));
+    if (!p || !r) return res.status(404).json({ error: 'El mail de ese cliente no está.' });
+    const borrador = await crearBorradorCliente(p, r.cuit);
+    // Queda anotado en el historial (si la ejecución no sigue corriendo).
+    r.borrador = borrador;
+    if (estadoProceso().id !== p.id || estadoProceso().estado !== 'corriendo') await guardarEjecucion(p);
+    return res.json(borrador);
   }),
 );
 

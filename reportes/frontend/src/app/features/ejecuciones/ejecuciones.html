@@ -123,8 +123,55 @@
         <header class="card-cab">
           <div class="min-w-0 flex-1">
             <h2 id="t-resultados">Resultados por cliente</h2>
-            <p>«Subir a Gmail» deja el mail con las capturas en Borradores de Gmail, listo para enviar.</p>
+            <p>«Subir a Gmail» guarda el mail con las capturas en Borradores de la casilla elegida, sin abrir nada.</p>
           </div>
+          <label class="ej-cuenta" title="Casilla de Gmail donde quedan los borradores">
+            <span>Borradores en</span>
+            <select #selCuenta class="input" [value]="cuentaGmail()" (change)="cambiarCuenta(selCuenta.value, selCuenta)"
+              [disabled]="!!subiendoTodos() || !!subiendo()">
+              @for (c of cuentas(); track c) { <option [value]="c" [selected]="c === cuentaGmail()">{{ c }}</option> }
+              <option value="__otra">Otra casilla…</option>
+            </select>
+          </label>
+          @if (gmailApi()?.configurado) {
+            <label class="ej-prueba" title="Los borradores van «Para» tu casilla en lugar del cliente (Cc igual a monotributistas@).">
+              <input type="checkbox" [checked]="modoPrueba()" (change)="cambiarModoPrueba($any($event.target).checked)" />
+              Modo prueba
+            </label>
+          }
+          @if (gmailApi(); as g) {
+            @if (!g.configurado) {
+              <button type="button" class="btn btn-secundario btn-sm" (click)="abrirConfigGmail()" title="Una sola vez: cargar las credenciales de Google">
+                Configurar Gmail
+              </button>
+            } @else if (conectada()) {
+              @if (esAlias()) {
+                <span class="pill pill-ok" title="Es un «Enviar como» de una casilla conectada: el borrador sale con su nombre y firma.">
+                  <app-icono nombre="ok" /> Lista (Enviar como)
+                </span>
+              } @else {
+                <button type="button" class="pill pill-ok ej-conectada" (click)="desconectar()" title="Tiene permiso para guardar borradores. Tocá para quitarlo.">
+                  <app-icono nombre="ok" /> Conectada
+                </button>
+              }
+            } @else {
+              <button type="button" class="btn btn-secundario btn-sm" (click)="conectar()" [disabled]="conectando()"
+                title="Dar permiso a esta casilla para guardar borradores (una sola vez)">
+                @if (conectando()) { <span class="girador girador-oscuro"></span> Esperando permiso… } @else { Conectar }
+              </button>
+            }
+          }
+          @let pendientes = pendientesDeSubir(p).length;
+          @if (subiendoTodos(); as st) {
+            <button type="button" class="btn btn-primario btn-sm" disabled>
+              <span class="girador"></span> Subiendo {{ st.hechos + 1 > st.total ? st.total : st.hechos + 1 }} de {{ st.total }}…
+            </button>
+          } @else if (pendientes > 1 && p.estado !== 'corriendo') {
+            <button type="button" class="btn btn-primario btn-sm" (click)="subirTodos(p)" [disabled]="!!subiendo()"
+              title="Sube uno tras otro todos los que faltan a Borradores de Gmail">
+              <app-icono nombre="enviar" [tam]="15" /> Subir todos a Borradores ({{ pendientes }})
+            </button>
+          }
         </header>
 
         <div class="card-cuerpo">
@@ -164,17 +211,17 @@
                         </button>
                       }
                       @if (subido(p, r)) {
-                        <button type="button" class="btn btn-ok btn-sm" (click)="subir(p, r)" [disabled]="subiendo() === r.cuit"
-                          title="Ya lo subiste a Gmail desde esta PC. Tocá para subirlo de nuevo.">
-                          {{ subiendo() === r.cuit ? 'Subiendo…' : 'Subido · repetir' }}
+                        <button type="button" class="btn btn-ok btn-sm" (click)="subir(p, r)" [disabled]="subiendo() === r.cuit || !!subiendoTodos()"
+                          [title]="tituloSubido(r)">
+                          {{ subiendo() === r.cuit ? 'Subiendo…' : (r.borrador?.prueba ? 'En Borradores (prueba) · repetir' : 'En Borradores · repetir') }}
                         </button>
                         <a class="btn btn-secundario btn-sm" [href]="urlBorradores()" target="_blank" rel="noopener"
                           title="Abrir los Borradores de Gmail">
                           <app-icono nombre="enviar" [tam]="15" /> Ver en Borradores
                         </a>
                       } @else {
-                        <button type="button" class="btn btn-primario btn-sm" (click)="subir(p, r)" [disabled]="subiendo() === r.cuit"
-                          [title]="r.mail?.para ? 'Abre Gmail con un mail a ' + r.mail?.para : 'Abre Gmail con el mail copiado'">
+                        <button type="button" class="btn btn-primario btn-sm" (click)="subir(p, r)" [disabled]="subiendo() === r.cuit || !!subiendoTodos()"
+                          [title]="r.borrador?.error ? 'No se pudo crear el borrador: ' + r.borrador?.error + ' — Tocá para reintentar.' : 'Guarda el mail en Borradores de ' + cuentaGmail()">
                           @if (subiendo() === r.cuit) { <span class="girador"></span> Subiendo… } @else { Subir a Gmail }
                         </button>
                       }
@@ -292,3 +339,29 @@
   }
 </dialog>
 
+
+<dialog #dialogoGmail class="modal" aria-labelledby="t-config-gmail">
+  <header class="dialogo-cab">
+    <div class="min-w-0 flex-1">
+      <h2 id="t-config-gmail">Configurar Gmail (una sola vez)</h2>
+      <p>Para que la app guarde los borradores sola necesita un permiso de Google.</p>
+    </div>
+    <button type="button" class="btn-icono" (click)="cerrarConfigGmail()" aria-label="Cerrar">
+      <app-icono nombre="cerrar" [tam]="18" />
+    </button>
+  </header>
+  <div class="dialogo-cuerpo config-gmail">
+    <ol>
+      <li>Entrá a <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud</a> con una casilla del estudio y creá un proyecto (por ejemplo «Reportes Monotributo»).</li>
+      <li>Habilitá la <a href="https://console.cloud.google.com/apis/library/gmail.googleapis.com" target="_blank" rel="noopener">Gmail API</a> en ese proyecto.</li>
+      <li>En <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Pantalla de consentimiento</a>: tipo de usuario <b>Interno</b>, un nombre para la app y tu mail.</li>
+      <li>En <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Clientes</a>: <b>Crear cliente</b> › tipo <b>App de escritorio</b> › Crear › <b>Descargar JSON</b>.</li>
+      <li>Cargá ese archivo acá abajo.</li>
+    </ol>
+    <label class="btn btn-primario config-gmail-archivo">
+      <app-icono nombre="descargar" [tam]="15" /> Cargar el archivo JSON
+      <input type="file" accept=".json,application/json" hidden #archivoGmail (change)="cargarCredenciales(archivoGmail)" />
+    </label>
+    <p class="config-gmail-nota">Después, con cada casilla: elegila en «Borradores en», tocá <b>Conectar</b> y en Google tocá <b>Permitir</b>. La app no guarda contraseñas.</p>
+  </div>
+</dialog>

@@ -2,22 +2,31 @@ import { existsSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DATA_DIR, PUERTO } from '../config';
-import { gmailUsuario } from '../datos/ajustes';
 
 /**
- * Borradores en Gmail con la API oficial (users.drafts.create): el reporte.eml
- * del cliente se sube tal cual, con las imágenes inline, y queda en
- * «Borradores» de la cuenta conectada.
+ * Borradores en Gmail con la API oficial (users.drafts.create): el mail del
+ * cliente se sube con las imágenes inline y queda en «Borradores» de la
+ * casilla elegida, sin abrir ninguna ventana.
  *
- * Credenciales OAuth (cliente «App de escritorio» o «Web» de Google Cloud con
- * la Gmail API habilitada): GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET, o el
- * archivo data/gmail-credenciales.json tal como lo descarga Google Cloud.
- * Redirect autorizado: http://localhost:<API_PORT>/api/gmail/callback
+ * Se pueden conectar varias casillas (un permiso por cada una, desde tu Chrome
+ * normal); cada borrador va a la casilla elegida en la app.
+ *
+ * Credenciales OAuth (cliente «App de escritorio» de Google Cloud con la Gmail
+ * API habilitada): el JSON que descarga Google Cloud, subido desde la app
+ * (queda en data/gmail-credenciales.json), o GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET.
  */
 
 const RUTA_CREDENCIALES = join(DATA_DIR, 'gmail-credenciales.json');
-const RUTA_TOKEN = join(DATA_DIR, 'gmail-token.json');
-const ALCANCE = 'https://www.googleapis.com/auth/gmail.compose';
+/** Un permiso por casilla: { "casilla@dominio": Token }. */
+const RUTA_TOKENS = join(DATA_DIR, 'gmail-tokens.json');
+/** Versión anterior: un solo permiso. Se pasa a RUTA_TOKENS la primera vez. */
+const RUTA_TOKEN_VIEJO = join(DATA_DIR, 'gmail-token.json');
+const ALCANCES = [
+  // Crear borradores (nunca se usa messages.send).
+  'https://www.googleapis.com/auth/gmail.compose',
+  // Leer el perfil (qué casilla quedó autenticada) y la firma («Enviar como»).
+  'https://www.googleapis.com/auth/gmail.readonly',
+];
 export const REDIRECT_GMAIL = process.env['GMAIL_REDIRECT'] || `http://localhost:${PUERTO}/api/gmail/callback`;
 
 interface Credenciales {
@@ -28,8 +37,19 @@ interface Token {
   refresh_token: string;
   access_token?: string;
   vence?: number;
-  cuenta?: string;
 }
+type Tokens = Record<string, Token>;
+
+export interface EstadoGmailApi {
+  /** ¿Está cargado el archivo de credenciales de Google Cloud? */
+  configurado: boolean;
+  /** Casillas con permiso para dejar borradores. */
+  cuentas: string[];
+  /** Direcciones que se pueden elegir: las casillas conectadas y sus «Enviar como». */
+  direcciones: string[];
+}
+
+const normal = (c: string) => c.trim().toLowerCase();
 
 async function credenciales(): Promise<Credenciales | null> {
   const id = process.env['GMAIL_CLIENT_ID'];
@@ -41,32 +61,51 @@ async function credenciales(): Promise<Credenciales | null> {
   return c?.client_id && c?.client_secret ? { clientId: c.client_id, clientSecret: c.client_secret } : null;
 }
 
-async function leerToken(): Promise<Token | null> {
-  if (!existsSync(RUTA_TOKEN)) return null;
-  return JSON.parse(await readFile(RUTA_TOKEN, 'utf-8'));
+async function leerTokens(): Promise<Tokens> {
+  if (existsSync(RUTA_TOKENS)) return JSON.parse(await readFile(RUTA_TOKENS, 'utf-8'));
+  if (existsSync(RUTA_TOKEN_VIEJO)) {
+    const t = JSON.parse(await readFile(RUTA_TOKEN_VIEJO, 'utf-8')) as Token & { cuenta?: string };
+    if (t.cuenta && t.refresh_token) return { [normal(t.cuenta)]: { refresh_token: t.refresh_token } };
+  }
+  return {};
 }
 
-export async function estadoGmail(): Promise<{ configurado: boolean; conectado: boolean; cuenta: string | null }> {
-  const t = await leerToken();
-  // Conectado solo si es la misma cuenta que se cargó en Nuevo reporte.
-  const elegida = gmailUsuario().toLowerCase();
-  const misma = !t?.cuenta || !elegida || t.cuenta.toLowerCase() === elegida;
-  return { configurado: !!(await credenciales()), conectado: !!t?.refresh_token && misma, cuenta: t?.cuenta ?? null };
+async function guardarTokens(t: Tokens): Promise<void> {
+  await writeFile(RUTA_TOKENS, JSON.stringify(t, null, 2), 'utf-8');
 }
 
-/** URL de consentimiento de Google. `cuenta` sugiere con qué mail entrar. */
+export async function estadoGmail(): Promise<EstadoGmailApi> {
+  const cuentas = Object.keys(await leerTokens()).sort();
+  const todas = new Set(cuentas);
+  for (const c of cuentas) {
+    const lista = await direccionesGuardadas(c).catch((): DireccionEnviarComo[] => []);
+    for (const d of lista) if (!d.verificationStatus || d.verificationStatus === 'accepted') todas.add(normal(d.sendAsEmail));
+  }
+  return { configurado: !!(await credenciales()), cuentas, direcciones: [...todas].sort() };
+}
+
+/** ¿Esa casilla tiene permiso para dejar borradores? */
+export async function cuentaConectada(cuenta: string): Promise<boolean> {
+  return !!(await leerTokens())[normal(cuenta)]?.refresh_token;
+}
+
+/** URL del permiso de Google. `cuenta` sugiere con qué casilla entrar. */
 export async function urlConexionGmail(cuenta?: string): Promise<string> {
   const c = await credenciales();
-  if (!c) throw new Error('Faltan las credenciales de Google (data/gmail-credenciales.json o GMAIL_CLIENT_ID/SECRET).');
+  if (!c) throw new Error('Falta configurar Gmail: cargá el archivo de credenciales de Google.');
   const q = new URLSearchParams({
     client_id: c.clientId,
     redirect_uri: REDIRECT_GMAIL,
     response_type: 'code',
-    scope: `${ALCANCE} email`,
+    scope: ALCANCES.join(' '),
     access_type: 'offline',
-    prompt: 'consent',
+    prompt: 'consent select_account',
   });
-  if (cuenta) q.set('login_hint', cuenta);
+  if (cuenta) {
+    // login_hint le sugiere esa casilla a Google; state la trae de vuelta para verificarla.
+    q.set('login_hint', cuenta);
+    q.set('state', normal(cuenta));
+  }
   return `https://accounts.google.com/o/oauth2/v2/auth?${q}`;
 }
 
@@ -81,9 +120,25 @@ async function pedirToken(cuerpo: Record<string, string>): Promise<{ access_toke
   return j;
 }
 
-/** Cambia el código del callback por los tokens y los guarda. */
-export async function completarConexionGmail(codigo: string): Promise<void> {
-  const c = (await credenciales())!;
+/** La casilla a la que pertenece un acceso (users.getProfile). */
+async function casillaDelAcceso(acceso: string): Promise<string> {
+  const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/profile', {
+    headers: { Authorization: `Bearer ${acceso}` },
+    signal: AbortSignal.timeout(10_000),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`Gmail no respondió con qué casilla se entró: ${j.error?.message ?? r.status}`);
+  return normal(String(j.emailAddress ?? ''));
+}
+
+/**
+ * Cambia el código del permiso por los tokens y los guarda para esa casilla.
+ * VERIFICACIÓN OBLIGATORIA: si se pidió una casilla (`esperada`) y Google dio
+ * permiso con otra, no se guarda nada y se avisa. Devuelve la casilla.
+ */
+export async function completarConexionGmail(codigo: string, esperada?: string): Promise<string> {
+  const c = await credenciales();
+  if (!c) throw new Error('Falta configurar Gmail: cargá el archivo de credenciales de Google.');
   const j = await pedirToken({
     code: codigo,
     client_id: c.clientId,
@@ -91,17 +146,17 @@ export async function completarConexionGmail(codigo: string): Promise<void> {
     redirect_uri: REDIRECT_GMAIL,
     grant_type: 'authorization_code',
   });
-  const anterior = await leerToken();
-  const refresh = j.refresh_token ?? anterior?.refresh_token;
-  if (!refresh) throw new Error('Google no devolvió el permiso permanente: volvé a conectar.');
-  let cuenta: string | undefined;
-  try {
-    cuenta = JSON.parse(Buffer.from(j.id_token!.split('.')[1], 'base64url').toString()).email;
-  } catch {
-    cuenta = undefined;
+  const cuenta = await casillaDelAcceso(j.access_token);
+  if (!cuenta) throw new Error('Google no dijo qué casilla se conectó: volvé a intentar.');
+  if (esperada && cuenta !== normal(esperada)) {
+    throw new Error(`Sesión iniciada en ${cuenta}, pero debe ser ${normal(esperada)}. Volvé a tocar «Conectar» y elegí esa casilla en Google.`);
   }
-  const token: Token = { refresh_token: refresh, access_token: j.access_token, vence: Date.now() + j.expires_in * 1000, cuenta };
-  await writeFile(RUTA_TOKEN, JSON.stringify(token), 'utf-8');
+  const tokens = await leerTokens();
+  const refresh = j.refresh_token ?? tokens[cuenta]?.refresh_token;
+  if (!refresh) throw new Error('Google no devolvió el permiso permanente: volvé a conectar.');
+  tokens[cuenta] = { refresh_token: refresh, access_token: j.access_token, vence: Date.now() + j.expires_in * 1000 };
+  await guardarTokens(tokens);
+  return cuenta;
 }
 
 /** Guarda el JSON de credenciales que se descarga de Google Cloud (subido desde la app). */
@@ -112,31 +167,137 @@ export async function guardarCredenciales(json: unknown): Promise<void> {
   await writeFile(RUTA_CREDENCIALES, JSON.stringify(json), 'utf-8');
 }
 
-export async function desconectarGmail(): Promise<void> {
-  await rm(RUTA_TOKEN, { force: true });
+/** Quita el permiso de una casilla (o de todas). */
+export async function desconectarGmail(cuenta?: string): Promise<void> {
+  if (cuenta) verificadas.delete(normal(cuenta));
+  else verificadas.clear();
+  direcciones.clear();
+  if (!cuenta) {
+    await rm(RUTA_TOKENS, { force: true });
+    await rm(RUTA_TOKEN_VIEJO, { force: true });
+    return;
+  }
+  const tokens = await leerTokens();
+  delete tokens[normal(cuenta)];
+  await guardarTokens(tokens);
 }
 
-async function accesoVigente(): Promise<string> {
-  const t = await leerToken();
-  if (!t?.refresh_token) throw new Error('Gmail no está conectado: tocá «Conectar Gmail».');
+async function accesoVigente(cuenta: string): Promise<string> {
+  const clave = normal(cuenta);
+  const tokens = await leerTokens();
+  const t = tokens[clave];
+  if (!t?.refresh_token) throw new Error(`La casilla ${clave} no está conectada: tocá «Conectar» y dale permiso.`);
   if (t.access_token && t.vence && t.vence - 60_000 > Date.now()) return t.access_token;
   const c = await credenciales();
-  if (!c) throw new Error('Faltan las credenciales de Google.');
+  if (!c) throw new Error('Falta configurar Gmail: cargá el archivo de credenciales de Google.');
   const j = await pedirToken({
     refresh_token: t.refresh_token,
     client_id: c.clientId,
     client_secret: c.clientSecret,
     grant_type: 'refresh_token',
+  }).catch((e: Error) => {
+    throw new Error(/invalid_grant|expired|revoked/i.test(e.message) ? `El permiso de ${clave} venció: volvé a tocar «Conectar».` : e.message);
   });
-  await writeFile(RUTA_TOKEN, JSON.stringify({ ...t, access_token: j.access_token, vence: Date.now() + j.expires_in * 1000 }), 'utf-8');
+  tokens[clave] = { ...t, access_token: j.access_token, vence: Date.now() + j.expires_in * 1000 };
+  await guardarTokens(tokens);
   return j.access_token;
 }
 
-/** Sube un .eml como borrador. Devuelve el id y el link para abrirlo en Gmail. */
-export async function crearBorrador(eml: string): Promise<{ id: string; url: string }> {
-  const acceso = await accesoVigente();
-  // X-Unsent es para Outlook; From lo pone Gmail con la cuenta conectada.
-  const limpio = eml.replace(/^X-Unsent: 1\r\n/m, '').replace(/^From: .*\r\n/m, '');
+interface DireccionEnviarComo {
+  sendAsEmail: string;
+  displayName?: string;
+  isDefault?: boolean;
+  isPrimary?: boolean;
+  signature?: string;
+  verificationStatus?: string;
+}
+
+/** Las direcciones «Enviar como» de la casilla (la propia incluida), con su nombre y firma. */
+export async function direccionesDe(cuenta: string): Promise<DireccionEnviarComo[]> {
+  const acceso = await accesoVigente(cuenta);
+  const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs', {
+    headers: { Authorization: `Bearer ${acceso}` },
+    signal: AbortSignal.timeout(10_000),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`Gmail no devolvió las direcciones de la casilla: ${j.error?.message ?? r.status}`);
+  return j.sendAs ?? [];
+}
+
+/** Dónde y cómo se arma el borrador para la dirección elegida. */
+export interface DestinoBorrador {
+  /** Casilla conectada donde queda el borrador. */
+  casilla: string;
+  /** «De»: '' (Gmail pone la casilla del operador) o el alias «Enviar como» elegido. */
+  remitente: string;
+  /** Firma de esa dirección (HTML) o ''. */
+  firma: string;
+}
+
+// Las direcciones «Enviar como» no cambian seguido: se guardan unos minutos por casilla.
+const direcciones = new Map<string, { cuando: number; lista: DireccionEnviarComo[] }>();
+
+async function direccionesGuardadas(casilla: string) {
+  const previa = direcciones.get(casilla);
+  if (previa && Date.now() - previa.cuando < 10 * 60_000) return previa.lista;
+  const lista = await direccionesDe(casilla);
+  direcciones.set(casilla, { cuando: Date.now(), lista });
+  return lista;
+}
+
+const conNombre = (nombre: string | undefined, mail: string) =>
+  nombre?.trim() ? `"${nombre.trim().replace(/"/g, '')}" <${mail}>` : mail;
+
+/**
+ * Para la dirección elegida en la app:
+ * 1. si esa casilla está conectada, el borrador queda en ella, con su firma;
+ * 2. si no, pero alguna casilla conectada la tiene en «Enviar como» (un alias o
+ *    grupo), el borrador queda en esa casilla con remitente, nombre y firma de
+ *    la dirección elegida.
+ */
+export async function destinoDelBorrador(direccion: string): Promise<DestinoBorrador> {
+  const elegida = normal(direccion);
+  const conectadas = Object.keys(await leerTokens());
+  const orden = conectadas.includes(elegida) ? [elegida] : conectadas;
+  for (const casilla of orden) {
+    const lista = await direccionesGuardadas(casilla).catch((): DireccionEnviarComo[] => []);
+    const propia = lista.find((d) => normal(d.sendAsEmail) === elegida && (!d.verificationStatus || d.verificationStatus === 'accepted'));
+    if (propia || casilla === elegida) {
+      // «De» no se fuerza: Gmail pone la casilla del operador. Solo un alias («Enviar como») lo necesita.
+      const remitente = casilla === elegida ? '' : conNombre(propia?.displayName, elegida);
+      return { casilla, remitente, firma: propia?.signature?.trim() ?? '' };
+    }
+  }
+  throw new Error(
+    `La casilla ${elegida} no está conectada: tocá «Conectar» y dale permiso (o agregala como «Enviar como» en una casilla conectada).`,
+  );
+}
+
+/** Casillas ya verificadas en esta sesión del servidor (no se pregunta en cada borrador). */
+const verificadas = new Set<string>();
+
+/**
+ * VERIFICACIÓN OBLIGATORIA antes de usar el permiso: comprueba a qué casilla
+ * pertenece. Si es otra, borra ese permiso (para obligar a conectar la casilla
+ * correcta) y avisa.
+ */
+async function verificarCasilla(cuenta: string, acceso: string): Promise<void> {
+  const clave = normal(cuenta);
+  if (verificadas.has(clave)) return;
+  const real = await casillaDelAcceso(acceso);
+  if (real !== clave) {
+    await desconectarGmail(clave);
+    throw new Error(`Sesión iniciada en ${real || 'otra casilla'}, pero debe ser ${clave}. Se quitó ese permiso: tocá «Conectar» y elegí ${clave}.`);
+  }
+  verificadas.add(clave);
+}
+
+/** Sube un .eml como borrador en la casilla. Devuelve el id y el link para abrirlo. */
+export async function crearBorrador(eml: string, cuenta: string): Promise<{ id: string; url: string }> {
+  const acceso = await accesoVigente(cuenta);
+  await verificarCasilla(cuenta, acceso);
+  // X-Unsent es para Outlook. Sin «From», Gmail pone la casilla; con él, el «Enviar como» elegido.
+  const limpio = eml.replace(/^X-Unsent: 1\r\n/m, '');
   const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/drafts', {
     method: 'POST',
     headers: { Authorization: `Bearer ${acceso}`, 'Content-Type': 'application/json' },
@@ -144,7 +305,31 @@ export async function crearBorrador(eml: string): Promise<{ id: string; url: str
   });
   const j = await r.json();
   if (!r.ok) throw new Error(`Gmail no aceptó el borrador: ${j.error?.message ?? r.status}`);
-  const { cuenta } = await estadoGmail();
-  const usuario = cuenta ? `?authuser=${encodeURIComponent(cuenta)}` : '';
-  return { id: j.id, url: `https://mail.google.com/mail/${usuario}#drafts?compose=${j.message?.id ?? ''}` };
+  return { id: j.id, url: `https://mail.google.com/mail/?authuser=${encodeURIComponent(normal(cuenta))}#drafts` };
+}
+
+/**
+ * Al iniciar el servidor: pregunta a Gmail (users.getProfile) a qué casilla
+ * pertenece cada permiso guardado y lo deja en el registro, para confirmar en
+ * qué «Borradores» van a quedar los mails. Si el acceso venció, se renueva solo.
+ */
+export async function informarCasillasGmail(log: (m: string) => void = console.log): Promise<void> {
+  if (!(await credenciales())) {
+    log('Gmail: sin credenciales de Google (data/gmail-credenciales.json); los borradores no se crean solos.');
+    return;
+  }
+  const cuentas = Object.keys(await leerTokens());
+  if (!cuentas.length) {
+    log('Gmail: ninguna casilla conectada todavía (Ejecuciones › Conectar).');
+    return;
+  }
+  for (const cuenta of cuentas) {
+    try {
+      const real = await casillaDelAcceso(await accesoVigente(cuenta));
+      if (real === cuenta) verificadas.add(cuenta);
+      log(real === cuenta ? `Gmail: conectado a ${real}: los borradores se guardan en su bandeja «Borradores».` : `Gmail: el permiso guardado para ${cuenta} es de ${real}: volvé a conectar ${cuenta}.`);
+    } catch (e) {
+      log(`Gmail: no se pudo verificar ${cuenta}: ${(e as Error).message}`);
+    }
+  }
 }

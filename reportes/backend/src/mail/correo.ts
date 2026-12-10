@@ -61,12 +61,18 @@ export function armarHtml(d: DatosCorreo, cids: ReturnType<typeof nuevosCids>): 
         <p>Estimado/a ${escapar(d.nombreCliente)}, buenas tardes.</p>
         <p>Nos ponemos en contacto con usted para informarle sobre su situación actual frente al Monotributo.</p>
 
-        <p>Desde el 1 de enero de 2026, usted ha facturado un total de <strong>${escapar(d.facturado)}</strong>. Su categoría actual es la <strong>${escapar(d.categoria)}</strong>${
-          definido(d.limite) ? `, con un límite anual de facturación de <strong>${escapar(d.limite)}</strong>` : ''
-        }.${
-          definido(d.riesgo)
-            ? ` Estimamos que existe un riesgo <strong>${escapar(d.riesgo)}</strong> de recategorización ascendente en el próximo periodo que inicia en febrero de 2027.`
-            : ''
+        <p>Desde el 1 de enero de 2026, usted ha facturado un total de <strong>${escapar(d.facturado)}</strong>. ${
+          definido(d.limite)
+            ? `Considerando que su categoría actual es la <strong>${escapar(d.categoria)}</strong>, con un límite anual de facturación de <strong>${escapar(d.limite)}</strong>, ${
+                definido(d.riesgo)
+                  ? `estimamos que existe un riesgo <strong>${escapar(d.riesgo)}</strong> de recategorización en el próximo periodo que inicia en febrero de 2027.`
+                  : 'le detallamos a continuación su situación.'
+              }`
+            : `Su categoría actual es la <strong>${escapar(d.categoria)}</strong>.${
+                definido(d.riesgo)
+                  ? ` Estimamos que existe un riesgo <strong>${escapar(d.riesgo)}</strong> de recategorización en el próximo periodo que inicia en febrero de 2027.`
+                  : ''
+              }`
         }</p>
   `;
 

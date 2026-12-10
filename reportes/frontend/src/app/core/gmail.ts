@@ -1,6 +1,27 @@
 import type { MailParaGmail } from '@shared/models';
 /** Donde se recuerda en esta PC el Gmail de «Nuevo reporte». */
 export const CLAVE_GMAIL = 'rm-gmail';
+/** Casillas usadas antes en esta PC (para elegirlas de una lista). */
+const CLAVE_CUENTAS = 'rm-gmail-cuentas';
+/** La casilla del estudio donde se dejan los borradores: siempre aparece en la lista. */
+export const CUENTA_ESTUDIO = 'monotributistas@estudiopiccinini.com.ar';
+
+/** Casillas para elegir dónde quedan los borradores: la del estudio y las usadas antes. */
+export function cuentasConocidas(): string[] {
+  let usadas: string[] = [];
+  try {
+    usadas = JSON.parse(localStorage.getItem(CLAVE_CUENTAS) || '[]');
+  } catch {}
+  return [...new Set([CUENTA_ESTUDIO, ...usadas].map((c) => c.trim().toLowerCase()).filter(Boolean))];
+}
+
+/** Recuerda una casilla usada (la más reciente primero, hasta 8). */
+export function recordarCuenta(cuenta: string): void {
+  const c = cuenta.trim().toLowerCase();
+  if (!c.includes('@')) return;
+  const lista = [c, ...cuentasConocidas().filter((x) => x !== c && x !== CUENTA_ESTUDIO)].slice(0, 8);
+  localStorage.setItem(CLAVE_CUENTAS, JSON.stringify(lista));
+}
 
 /** Borradores de Gmail abiertos en la cuenta indicada (si no hay, la principal del navegador). */
 export function urlBorradores(gmail?: string | null): string {

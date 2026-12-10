@@ -19,6 +19,8 @@ import { gmailUsuario } from '../datos/ajustes';
 import { leerDeuda, leerSemestres, leerSituacion, montoANumero, type DatosGrafico } from './ficha-texto';
 import { htmlDeuda, htmlGrafico, htmlSituacion, renderizarPaneles } from './paneles';
 import { armarEml, armarHtml, mesEspanol, nuevosCids, type ImagenInline } from '../mail/correo';
+import { cerrarChromeGmail, ventanaDeLoginAbierta } from '../mail/gmail-chrome';
+import { crearBorradorCliente, motivoSinBorradores } from '../mail/gmail-borradores';
 import type { ArchivoReporte, Cliente, Proceso, ResultadoCliente } from '@shared/models';
 
 /**
@@ -939,6 +941,35 @@ async function procesarCliente(cliente: Cliente, carpetaBase: string, page: Page
   const textoSituacion = (await ignorar(() => areaExportar.innerText())) ?? '';
   const barraPublicada = await leerBarraFacturacion(page);
 
+  // Lo que no salió de las lecturas sueltas (límite, riesgo, margen) se completa
+  // con el texto de la ficha, el mismo con el que se dibuja el panel de situación.
+  {
+    const sit = leerSituacion(textoSituacion);
+    const fact = sit.facturacion;
+    const letra = categoriaStr.replace(/Categor[ií]a/i, '').trim().toUpperCase();
+    const acumulado = montoANumero(fact.acumulado);
+    if (!(valFacturado > 0) && fact.acumulado && acumulado) {
+      facturadoStr = fact.acumulado.replace(/,\d+$/, '');
+      valFacturado = acumulado;
+    }
+    if (/^\[/.test(riesgoStr) && sit.recategorizacion.riesgo) riesgoStr = sit.recategorizacion.riesgo.replace(/^riesgo\s+/i, '');
+
+    // Margen dentro de SU categoría: «Dentro de los márgenes de la cat. X / Aún queda por
+    // facturar $ …» o «Aún se puede facturar $ … antes de pasar el límite de la Cat. X».
+    const queda =
+      fact.dentro?.categoria === letra ? montoANumero(fact.dentro.queda) : fact.aunPuede?.categoria === letra ? montoANumero(fact.aunPuede.monto) : null;
+    const tope = limites[letra] ?? (queda != null && valFacturado > 0 ? valFacturado + queda : null);
+    if (/^\[/.test(limiteStr) && tope) limiteStr = formatearPesos(tope);
+    if (!textoMargen) {
+      const margen = queda ?? (tope && valFacturado > 0 ? tope - valFacturado : null);
+      if (fact.excedido?.categoria === letra || (margen != null && margen <= 0)) {
+        textoMargen = 'Actualmente, ha superado el límite de su categoría.';
+      } else if (margen != null) {
+        textoMargen = `Actualmente, dispone de un margen aproximado de <strong>${formatearPesos(margen)}</strong> para facturar antes de alcanzar el límite de su categoría.`;
+      }
+    }
+  }
+
   // CAPTURA 2: GRÁFICO — «Por Fecha» primero y después «Anual» (al revés vuelve al semestre).
   await ignorar(() => page.locator('#pestana_facturacion').click({ timeout: 3000 }));
   await asegurarPorFecha(page);
@@ -1108,6 +1139,18 @@ export async function cancelarProceso(): Promise<void> {
 /** true mientras «Traer de Acont» usa el Chrome del bot (comparte perfil con los reportes). */
 let traendoClientes = false;
 
+/** Crea el borrador del cliente; si falla, lo deja anotado y sigue con el siguiente. */
+async function borradorDe(r: ResultadoCliente): Promise<void> {
+  try {
+    r.borrador = await crearBorradorCliente(proceso, r.cuit);
+    log(`✉ Borrador de ${r.nombre} en ${r.borrador.casilla}${r.borrador.prueba ? ' (modo prueba)' : ''} · id ${r.borrador.id}`);
+  } catch (e) {
+    const msg = (e as Error).message;
+    r.borrador = { id: '', casilla: gmailUsuario(), cuando: new Date().toISOString(), error: msg };
+    log(`✖ No se pudo crear el borrador de ${r.nombre}: ${msg}`);
+  }
+}
+
 export function iniciarProceso(opts: OpcionesProceso): void {
   if (proceso.estado === 'corriendo') {
     throw new Error('Ya hay un procesamiento en curso.');
@@ -1139,6 +1182,9 @@ async function ejecutar(opts: OpcionesProceso) {
     await persistir();
 
     log('Abriendo Chrome...');
+    // Si quedó abierto el Chrome de subir a Gmail (mismo perfil), se cierra antes.
+    if (ventanaDeLoginAbierta()) throw new Error('Cerrá la ventana de Chrome para iniciar sesión en Google y volvé a generar los reportes.');
+    await cerrarChromeGmail();
     const contexto = await chromium.launchPersistentContext(CARPETA_PERFIL_BOT, {
       channel: 'chrome',
       headless: false,
@@ -1160,6 +1206,10 @@ async function ejecutar(opts: OpcionesProceso) {
 
       await iniciarSesion(page, opts.cuitEstudio, opts.password);
 
+      // Borradores de Gmail: si la casilla elegida está conectada, cada reporte queda en «Borradores».
+      const sinBorradores = await motivoSinBorradores().catch((e: Error) => e.message);
+      log(sinBorradores ? `Gmail: los borradores no se crean solos (${sinBorradores}); se pueden subir después desde Ejecuciones.` : `Gmail: cada reporte queda en Borradores de ${gmailUsuario()}.`);
+
       for (const cliente of opts.clientes) {
         if (cancelado) break;
         proceso.actual = cliente.nombre;
@@ -1173,6 +1223,7 @@ async function ejecutar(opts: OpcionesProceso) {
           const r = await procesarCliente(cliente, carpeta, pagCliente);
           proceso.resultados.push(r);
           log(r.avisos ? `✔ Reporte listo para ${cliente.nombre} (con avisos)` : `✔ Reporte listo para ${cliente.nombre}`);
+          if (!sinBorradores) await borradorDe(r);
         } catch (e) {
           if (cancelado) break;
           const msg = (e as Error).message;
@@ -1286,6 +1337,8 @@ export async function traerClientesAcont(cuitEstudio: string, password: string):
 
 async function traerClientesAcontSinBloqueo(cuitEstudio: string, password: string): Promise<ClienteDeAcont[]> {
   const registrar = (m: string) => console.log(`[clientes Acont] ${m}`);
+  if (ventanaDeLoginAbierta()) throw new Error('Cerrá la ventana de Chrome para iniciar sesión en Google y volvé a intentar.');
+  await cerrarChromeGmail();
   const contexto = await chromium.launchPersistentContext(CARPETA_PERFIL_BOT, {
     channel: 'chrome',
     headless: false,

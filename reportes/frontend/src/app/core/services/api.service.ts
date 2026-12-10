@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { explicar } from '../explicar';
 import { Injectable, inject } from '@angular/core';
 import type {
+  BorradorGmail,
   Cliente,
   EstadoSistema,
   MailParaGmail,
@@ -11,6 +12,14 @@ import type {
   ResultadoCorreosAcont,
   SolicitudProceso,
 } from '@shared/models';
+
+/** Gmail API: credenciales cargadas y casillas conectadas. */
+export interface EstadoGmailApi {
+  configurado: boolean;
+  cuentas: string[];
+  /** Casillas conectadas y sus «Enviar como». */
+  direcciones: string[];
+}
 
 /** Llamadas a la API del servidor (src/server/api.ts). */
 @Injectable({ providedIn: 'root' })
@@ -90,7 +99,7 @@ export class ApiService {
 
   /** Sube el JSON de credenciales OAuth de Google Cloud. */
   credencialesGmail(json: unknown) {
-    return this.http.post<{ ok: boolean }>('/api/gmail/credenciales', json);
+    return this.http.post<EstadoGmailApi>('/api/gmail/credenciales', json);
   }
 
   /** Guarda en el servidor el Gmail de «Nuevo reporte». */
@@ -98,14 +107,28 @@ export class ApiService {
     return this.http.put<{ cuenta: string | null }>('/api/gmail/cuenta', { gmail });
   }
 
-  /** Gmail API: ¿hay credenciales y cuenta conectada? */
+  /** Gmail API: ¿están las credenciales y qué casillas tienen permiso? */
   estadoGmail() {
-    return this.http.get<{ configurado: boolean; conectado: boolean; cuenta: string | null }>('/api/gmail/estado');
+    return this.http.get<EstadoGmailApi>('/api/gmail/estado');
   }
 
-  /** Sube el mail del cliente a Borradores de Gmail (Gmail API). */
+  /** Quita el permiso de una casilla. */
+  desconectarGmail(cuenta: string) {
+    return this.http.post<EstadoGmailApi>('/api/gmail/desconectar', { cuenta });
+  }
+
+  /** Modo prueba: los borradores van «Para» la casilla del operador. */
+  modoPruebaGmail() {
+    return this.http.get<{ activo: boolean }>('/api/gmail/prueba');
+  }
+
+  guardarModoPruebaGmail(activo: boolean) {
+    return this.http.put<{ activo: boolean }>('/api/gmail/prueba', { activo });
+  }
+
+  /** Crea el borrador del cliente en Gmail (Gmail API, drafts.create). Devuelve el draft_id. */
   borradorGmail(id: string, cuit: string) {
-    return this.http.post<{ id: string; url: string }>(
+    return this.http.post<BorradorGmail>(
       `/api/ejecuciones/${encodeURIComponent(id)}/borrador/${encodeURIComponent(cuit)}`,
       {},
     );

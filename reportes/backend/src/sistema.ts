@@ -6,6 +6,11 @@ import { join } from 'node:path';
  * (`channel: 'chrome'`), igual que el script Python original.
  */
 export function chromeInstalado(): boolean {
+  return rutaChrome() !== null;
+}
+
+/** Ruta de chrome.exe (o del Chrome de Mac/Linux), o null si no está instalado. */
+export function rutaChrome(): string | null {
   const candidatos: string[] = [];
   if (process.platform === 'win32') {
     for (const base of [
@@ -20,5 +25,5 @@ export function chromeInstalado(): boolean {
   } else {
     candidatos.push('/opt/google/chrome/chrome', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable');
   }
-  return candidatos.some((r) => existsSync(r));
+  return candidatos.find((r) => existsSync(r)) ?? null;
 }

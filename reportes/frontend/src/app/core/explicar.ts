@@ -15,6 +15,43 @@ interface Regla {
 /** De lo más específico a lo más general. */
 const REGLAS: Regla[] = [
   {
+    si: /gmail api has not been used|gmail api.*disabled|accessNotConfigured/i,
+    titulo: 'Falta habilitar la Gmail API',
+    detalle: 'En tu proyecto de Google Cloud, entrá a «APIs y servicios › Biblioteca», buscá «Gmail API» y tocá «Habilitar». Esperá 2 o 3 minutos y volvé a intentar.',
+  },
+  {
+    si: /sesi[óo]n iniciada en (\S+?), pero debe ser (\S+?)\./i,
+    titulo: 'Esa no es la casilla elegida',
+    detalle: (m) => `Google dio permiso con ${m[1]}, pero tiene que ser ${m[2]}. Tocá «Conectar» y en Google elegí ${m[2]}.`,
+  },
+  {
+    si: /la casilla (\S+) no est[áa] conectada/i,
+    titulo: 'Falta conectar la casilla',
+    detalle: (m) => `Tocá «Conectar» (arriba de los resultados) y en Google tocá «Permitir» para ${m[1]}.`,
+  },
+  {
+    si: /gmail no se abri[óo](?: con ([^\s.]+@[^\s]+?))?\./i,
+    titulo: 'Gmail no se abrió',
+    detalle: (m) =>
+      `Revisá que ${m[1] ?? 'la casilla elegida'} esté abierta en tu Chrome (si te pide entrar, hacelo en esa ventana) y volvé a tocar «Subir a Gmail».`,
+  },
+  {
+    si: /cambiaste de ventana mientras se guardaba/i,
+    titulo: 'Cambiaste de ventana',
+    detalle: 'Mientras se arma el borrador no uses el teclado ni el mouse. Revisá ese borrador en Gmail y cerrá su ventana a mano.',
+  },
+  {
+    si: /hay que entrar a ([^\s:]+)/i,
+    titulo: 'Iniciá sesión en Gmail',
+    detalle: (m) =>
+      `Se abrió una ventana de Chrome para entrar a ${m[1] === 'tu' ? 'tu cuenta de Google' : m[1]}. Iniciá sesión ahí, cerrá esa ventana y volvé a tocar «Subir a Gmail».`,
+  },
+  {
+    si: /todav[ií]a est[áa] abierta la ventana de chrome para iniciar sesi[óo]n|cerr[áa] la ventana de chrome para iniciar sesi[óo]n/i,
+    titulo: 'Cerrá la ventana de inicio de sesión',
+    detalle: 'Cuando termines de entrar a tu cuenta de Google, cerrá esa ventana de Chrome y volvé a intentar.',
+  },
+  {
     si: /no acept[óo] el cuit o la contrase|contrase[ñn]a.*incorrect|usuario.*incorrect/i,
     titulo: 'Usuario o contraseña incorrectos',
     detalle: 'Acont no aceptó el CUIT del estudio o la contraseña. Revisalos y volvé a intentar.',

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { gmailUsuario } from './ajustes';
 import { ARCHIVO_DATOS_MAIL, ARCHIVOS_REPORTE, CARPETA_EJECUCIONES, CARPETA_SALIDA_DEFAULT, EMAIL_ESTUDIO } from '../config';
 import type { ArchivoReporte, MailParaGmail, Proceso, ResumenEjecucion } from '@shared/models';
+import { armarEml, type ImagenInline } from '../mail/correo';
 
 /**
  * Historial de ejecuciones: cada una queda en data/ejecuciones/<id>.json (sin
@@ -124,6 +125,39 @@ export async function mailParaGmail(p: Proceso, cuit: string): Promise<MailParaG
   return mail;
 }
 
+/**
+ * El .eml del cliente para subirlo como borrador con la API de Gmail, con la
+ * firma de la casilla al final (los borradores de la API no la llevan solos).
+ */
+export async function emlParaBorrador(
+  p: Proceso,
+  cuit: string,
+  firma: string,
+  remitente = '',
+  /** cc: dirección que va siempre en copia; para: reemplaza al cliente (modo prueba). */
+  extra: { cc?: string; para?: string } = {},
+): Promise<string | null> {
+  const r = p.resultados.find((x) => x.cuit === cuit);
+  if (!r?.ok || !r.carpeta) return null;
+  const ruta = join(r.carpeta, ARCHIVO_DATOS_MAIL);
+  if (!existsSync(ruta)) return null;
+  const datos = JSON.parse(await readFile(ruta, 'utf-8')) as DatosMail;
+
+  const conFirma = firma
+    ? datos.html.replace(/<\/body>/i, `<br><div class="gmail_signature" data-smartmail="gmail_signature">${firma}</div></body>`)
+    : datos.html;
+  const imagenes: ImagenInline[] = [];
+  for (const [cid, archivo] of Object.entries(datos.imagenes)) {
+    const img = join(r.carpeta, archivo);
+    if (existsSync(img)) imagenes.push({ ruta: img, cid, contenido: await readFile(img) });
+  }
+  const para = extra.para || datos.para;
+  // Cc: la de siempre del estudio (salvo que ya sea el destinatario), sin repetir.
+  const copias = [...new Set([datos.cc, extra.cc].flatMap((c) => (c ?? '').split(',')).map((c) => c.trim().toLowerCase()).filter(Boolean))];
+  const cc = copias.filter((c) => c !== para.trim().toLowerCase()).join(', ');
+  return armarEml({ de: remitente, para, cc, asunto: datos.asunto, html: conFirma, imagenes });
+}
+
 async function armarMailParaGmail(carpeta: string, ruta: string): Promise<MailParaGmail> {
   const r = { carpeta };
   const datos = JSON.parse(await readFile(ruta, 'utf-8')) as DatosMail;
@@ -143,7 +177,8 @@ async function armarMailParaGmail(carpeta: string, ruta: string): Promise<MailPa
   const estilo = /<body[^>]*style="([^"]*)"/i.exec(html)?.[1] ?? '';
 
   return {
-    cuenta: datos.de || gmailUsuario(),
+    // La casilla elegida ahora en la app (así se pueden subir reportes viejos a otra cuenta).
+    cuenta: gmailUsuario() || datos.de,
     para: datos.para,
     cc: datos.cc,
     asunto: datos.asunto,

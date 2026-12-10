@@ -1,6 +1,6 @@
 import { CategoriaPipe } from '../../core/categoria';
 import { ClientesStore } from '../../core/services/clientes.store';
-import { urlBorradores } from '../../core/gmail';
+import { CLAVE_GMAIL, CUENTA_ESTUDIO, cuentasConocidas, recordarCuenta, urlBorradores } from '../../core/gmail';
 import { Component, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -8,7 +8,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom, map } from 'rxjs';
 import { CuitPipe } from '../../core/cuit';
 import { explicar } from '../../core/explicar';
-import { ApiService } from '../../core/services/api.service';
+import { ApiService, mensajeDeError, type EstadoGmailApi } from '../../core/services/api.service';
 import { AvisosService } from '../../core/services/avisos.service';
 import { ProcesoStore } from '../../core/services/proceso.store';
 import { Encabezado } from '../../ui/encabezado';
@@ -55,6 +55,36 @@ export class Ejecuciones {
   protected clienteDe(cuit: string) {
     return this.clientes.lista().find((c) => c.cuit === cuit) ?? null;
   }
+  /** Casilla donde se guardan los borradores (la misma de «Nuevo reporte»). */
+  private readonly cuentaElegida = signal(localStorage.getItem(CLAVE_GMAIL) || '');
+  protected readonly cuentaGmail = computed(() => this.cuentaElegida() || this.proc.sistema()?.cuentaGmail || CUENTA_ESTUDIO);
+  protected readonly cuentas = computed(() => [...new Set([this.cuentaGmail(), ...cuentasConocidas(), ...(this.gmailApi()?.direcciones ?? [])])]);
+
+  /** Cambia la casilla de los borradores («Otra casilla…» la pide). */
+  protected async cambiarCuenta(valor: string, select: HTMLSelectElement) {
+    let c = valor;
+    if (c === '__otra') {
+      c = (prompt('¿En qué casilla de Gmail querés guardar los borradores?', '') ?? '').trim().toLowerCase();
+      if (!/^[^@\s,]+@[^@\s,]+\.[^@\s,]+$/.test(c)) {
+        select.value = this.cuentaGmail();
+        if (c) this.avisos.mostrar('error', 'Ese no es un mail válido.');
+        return;
+      }
+    }
+    try {
+      await firstValueFrom(this.api.guardarCuentaGmail(c));
+      localStorage.setItem(CLAVE_GMAIL, c);
+      recordarCuenta(c);
+      this.cuentaElegida.set(c);
+      const s = this.proc.sistema();
+      if (s) this.proc.sistema.set({ ...s, cuentaGmail: c });
+      this.avisos.mostrar('ok', `Los borradores se guardan en ${c}.`);
+    } catch (e) {
+      select.value = this.cuentaGmail();
+      this.avisos.error(e);
+    }
+  }
+
   /** Borradores del Gmail de «Nuevo reporte». */
   protected readonly urlBorradores = computed(() => urlBorradores(this.proc.sistema()?.cuentaGmail));
   private readonly dialogoVista = viewChild.required<ElementRef<HTMLDialogElement>>('dialogoVista');
@@ -88,7 +118,91 @@ export class Ejecuciones {
     };
   });
 
+  // ---------- Gmail: credenciales y casillas conectadas ----------
+
+  protected readonly gmailApi = signal<EstadoGmailApi | null>(null);
+  /** ¿La casilla elegida tiene permiso para dejar borradores? */
+  protected readonly conectada = computed(() => !!this.gmailApi()?.direcciones?.includes(this.cuentaGmail().toLowerCase()));
+  /** La elegida es un «Enviar como» de otra casilla conectada (no una casilla propia). */
+  protected readonly esAlias = computed(() => this.conectada() && !this.gmailApi()?.cuentas.includes(this.cuentaGmail().toLowerCase()));
+  protected readonly conectando = signal(false);
+  /** Modo prueba: «Para» la casilla del operador en lugar del cliente. */
+  protected readonly modoPrueba = signal(false);
+
+  protected async cambiarModoPrueba(activo: boolean) {
+    try {
+      this.modoPrueba.set((await firstValueFrom(this.api.guardarModoPruebaGmail(activo))).activo);
+      if (activo) this.avisos.mostrar('alerta', 'Modo prueba: los borradores van dirigidos a tu casilla, no a los clientes.');
+    } catch (e) {
+      this.avisos.error(e);
+    }
+  }
+  private readonly dialogoGmail = viewChild.required<ElementRef<HTMLDialogElement>>('dialogoGmail');
+
+  private async refrescarGmail() {
+    try {
+      this.gmailApi.set(await firstValueFrom(this.api.estadoGmail()));
+      this.modoPrueba.set((await firstValueFrom(this.api.modoPruebaGmail())).activo);
+    } catch {
+      // Sin servidor: se reintenta al volver a la pantalla.
+    }
+  }
+
+  protected abrirConfigGmail() {
+    this.dialogoGmail().nativeElement.showModal();
+  }
+
+  protected cerrarConfigGmail() {
+    this.dialogoGmail().nativeElement.close();
+  }
+
+  /** Carga el JSON de credenciales que se descarga de Google Cloud. */
+  protected async cargarCredenciales(input: HTMLInputElement) {
+    const archivo = input.files?.[0];
+    input.value = '';
+    if (!archivo) return;
+    try {
+      const json = JSON.parse(await archivo.text());
+      this.gmailApi.set(await firstValueFrom(this.api.credencialesGmail(json)));
+      this.avisos.mostrar('ok', 'Credenciales de Google cargadas. Ahora conectá la casilla.');
+      this.cerrarConfigGmail();
+    } catch (e) {
+      this.avisos.error(e instanceof SyntaxError ? new Error('Ese archivo no es un JSON válido.') : e);
+    }
+  }
+
+  /** Abre el permiso de Google para la casilla elegida y espera a que vuelva conectada. */
+  protected async conectar() {
+    const cuenta = this.cuentaGmail();
+    window.open(`/api/gmail/conectar?cuenta=${encodeURIComponent(cuenta)}`, '_blank');
+    this.conectando.set(true);
+    try {
+      const fin = Date.now() + 5 * 60_000;
+      while (Date.now() < fin) {
+        await new Promise((r) => setTimeout(r, 2500));
+        await this.refrescarGmail();
+        if (this.conectada()) {
+          this.avisos.mostrar('ok', `${cuenta} conectada: los borradores se guardan solos ahí.`);
+          return;
+        }
+      }
+    } finally {
+      this.conectando.set(false);
+    }
+  }
+
+  protected async desconectar() {
+    const cuenta = this.cuentaGmail();
+    if (!confirm(`¿Quitar el permiso de ${cuenta}? Para volver a usarla vas a tener que conectarla de nuevo.`)) return;
+    try {
+      this.gmailApi.set(await firstValueFrom(this.api.desconectarGmail(cuenta)));
+    } catch (e) {
+      this.avisos.error(e);
+    }
+  }
+
   constructor() {
+    void this.refrescarGmail();
     try {
       this.subidos.set(new Set(JSON.parse(localStorage.getItem(CLAVE_SUBIDOS) ?? '[]') as string[]));
     } catch {
@@ -180,8 +294,16 @@ export class Ejecuciones {
     return `/api/ejecuciones/${encodeURIComponent(p.id!)}/archivo/${r.cuit}/${a}`;
   }
 
+  /** Ya está en Borradores: lo creó el reporte (draft_id) o se subió desde esta PC. */
   protected subido(p: Proceso, r: ResultadoCliente): boolean {
-    return this.subidos().has(`${p.id}/${r.cuit}`);
+    return !!r.borrador?.id || this.subidos().has(`${p.id}/${r.cuit}`);
+  }
+
+  protected tituloSubido(r: ResultadoCliente): string {
+    const b = r.borrador;
+    return b?.id
+      ? `Borrador en ${b.casilla}${b.prueba ? ' (modo prueba: para la casilla del operador)' : ''} · id ${b.id}. Tocá para crearlo de nuevo.`
+      : 'Ya lo subiste a Gmail desde esta PC. Tocá para subirlo de nuevo.';
   }
 
   private async traerMail(p: Proceso, r: ResultadoCliente): Promise<MailParaGmail> {
@@ -236,17 +358,61 @@ export class Ejecuciones {
   }
 
   protected async subir(p: Proceso, r: ResultadoCliente) {
+    if (this.subiendoTodos()) return;
     this.subiendo.set(r.cuit);
     try {
       // El servidor lo deja directo en Borradores de Gmail.
-      await firstValueFrom(this.api.borradorGmail(p.id!, r.cuit));
-      this.avisos.mostrar('ok', `Borrador de ${r.nombre} guardado en Gmail.`);
+      const b = await firstValueFrom(this.api.borradorGmail(p.id!, r.cuit));
+      r.borrador = b;
+      this.avisos.mostrar('ok', `Borrador de ${r.nombre} guardado en ${b.casilla}${b.prueba ? ' (modo prueba)' : ''}.`);
       this.marcarSubido(p, r);
     } catch (e) {
       this.avisos.error(e);
+      void this.refrescarGmail();
     } finally {
       this.subiendo.set(null);
     }
+  }
+
+  /** Avance de «Subir todos a Borradores» (null si no está corriendo). */
+  protected readonly subiendoTodos = signal<{ hechos: number; total: number } | null>(null);
+
+  /** Los clientes con mail listo que todavía no se subieron desde esta PC. */
+  protected pendientesDeSubir(p: Proceso): ResultadoCliente[] {
+    return p.resultados.filter((r) => r.ok && r.archivos?.includes('mail') && !this.subido(p, r));
+  }
+
+  /** Sube a Borradores, uno tras otro, todos los que faltan. */
+  protected async subirTodos(p: Proceso) {
+    const lista = this.pendientesDeSubir(p);
+    if (!lista.length || this.subiendoTodos() || this.subiendo()) return;
+    this.subiendoTodos.set({ hechos: 0, total: lista.length });
+    const fallidos: string[] = [];
+    try {
+      for (const [i, r] of lista.entries()) {
+        this.subiendo.set(r.cuit);
+        try {
+          r.borrador = await firstValueFrom(this.api.borradorGmail(p.id!, r.cuit));
+          this.marcarSubido(p, r);
+        } catch (e) {
+          fallidos.push(r.nombre);
+          // Sin sesión de Gmail o con un reporte en curso no tiene sentido seguir.
+          if (/no est[áa] conectada|configurar gmail|venci[óo]|eleg[íi] la casilla|credenciales|casilla elegida|tiene que ser/i.test(mensajeDeError(e))) {
+            this.avisos.error(e);
+            fallidos.push(...lista.slice(i + 1).map((x) => x.nombre));
+            break;
+          }
+        }
+        this.subiendoTodos.set({ hechos: i + 1, total: lista.length });
+      }
+    } finally {
+      this.subiendo.set(null);
+      this.subiendoTodos.set(null);
+      if (fallidos.length) void this.refrescarGmail();
+    }
+    const subidos = lista.length - fallidos.length;
+    if (subidos) this.avisos.mostrar('ok', `${subidos} ${subidos === 1 ? 'borrador guardado' : 'borradores guardados'} en Gmail.`);
+    if (fallidos.length) this.avisos.mostrar('error', [`No se subieron: ${fallidos.join(', ')}.`, 'Probá con «Subir a Gmail» en cada uno.']);
   }
 
   protected readonly cancelando = signal(false);

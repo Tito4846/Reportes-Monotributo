@@ -6,7 +6,7 @@ import { AvisosService } from '../../core/services/avisos.service';
 import { ClientesStore } from '../../core/services/clientes.store';
 import { ProcesoStore } from '../../core/services/proceso.store';
 import { ApiService, mensajeDeError } from '../../core/services/api.service';
-import { CLAVE_GMAIL } from '../../core/gmail';
+import { CLAVE_GMAIL, CUENTA_ESTUDIO, cuentasConocidas, recordarCuenta } from '../../core/gmail';
 import { Encabezado } from '../../ui/encabezado';
 import { Icono } from '../../ui/icono';
 import type { Cliente } from '@shared/models';
@@ -44,8 +44,10 @@ export class NuevoReporte {
 
   protected readonly cuitEstudio = signal('');
   protected readonly password = signal('');
-  /** Tu Gmail: de ahí sale el mail y ahí quedan los borradores (se guarda en el servidor). */
-  protected readonly gmail = signal(localStorage.getItem(CLAVE_GMAIL) ?? '');
+  /** Casilla de Gmail donde quedan los borradores (se guarda en el servidor). */
+  protected readonly gmail = signal(localStorage.getItem(CLAVE_GMAIL) || CUENTA_ESTUDIO);
+  /** Casillas para elegir de la lista (la del estudio y las usadas antes). */
+  protected readonly cuentas = cuentasConocidas();
   private readonly api = inject(ApiService);
   private guardadoGmail?: ReturnType<typeof setTimeout>;
   protected readonly gmailValido = computed(() => /^[^@\s,]+@[^@\s,]+\.[^@\s,]+$/.test(this.gmail().trim()));
@@ -81,7 +83,7 @@ export class NuevoReporte {
     if (!this.elegidos().length) f.push({ texto: 'elegir clientes', a: 'clientes' });
     if (!this.cuitValido()) f.push({ texto: 'CUIT del estudio', a: 'cuit' });
     if (!this.password()) f.push({ texto: 'contraseña de Acont', a: 'clave' });
-    if (!this.gmailValido()) f.push({ texto: 'tu Gmail', a: 'gmail' });
+    if (!this.gmailValido()) f.push({ texto: 'el Gmail de los borradores', a: 'gmail' });
     return f;
   });
 
@@ -92,7 +94,7 @@ export class NuevoReporte {
       { a: 'clientes' as const, listo: n > 0, texto: n ? `${n} ${n === 1 ? 'cliente elegido' : 'clientes elegidos'}` : 'Elegir los clientes' },
       { a: 'cuit' as const, listo: this.cuitValido(), texto: this.cuitValido() ? 'CUIT del estudio' : 'Completar el CUIT del estudio' },
       { a: 'clave' as const, listo: !!this.password(), texto: this.password() ? 'Contraseña de Acont' : 'Ingresar la contraseña de Acont' },
-      { a: 'gmail' as const, listo: this.gmailValido(), texto: this.gmailValido() ? 'Tu Gmail' : 'Completar tu Gmail' },
+      { a: 'gmail' as const, listo: this.gmailValido(), texto: this.gmailValido() ? 'Gmail de los borradores' : 'Completar el Gmail' },
     ];
   });
 
@@ -107,6 +109,7 @@ export class NuevoReporte {
       const g = this.gmail().trim();
       if (!this.gmailValido()) return;
       localStorage.setItem(CLAVE_GMAIL, g);
+      recordarCuenta(g);
       clearTimeout(this.guardadoGmail);
       this.guardadoGmail = setTimeout(() => {
         if (g !== untracked(() => this.proc.sistema()?.cuentaGmail)) this.api.guardarCuentaGmail(g).subscribe({ error: () => undefined });
