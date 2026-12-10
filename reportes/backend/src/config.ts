@@ -24,6 +24,8 @@ export const CARPETA_EJECUCIONES = join(DATA_DIR, 'ejecuciones');
 
 /** Datos del estudio contable (remitente del mail y destino si el cliente no tiene mail). */
 export const EMAIL_ESTUDIO = process.env['EMAIL_ESTUDIO'] || 'julian.sidders@estudiopiccinini.com.ar';
+/** A quién va el reporte de un cliente que no tiene mail propio. */
+export const EMAIL_SIN_MAIL = process.env['EMAIL_SIN_MAIL'] || 'monotributistas@estudiopiccinini.com.ar';
 export const EMAIL_CC = process.env['EMAIL_CC'] || 'monotributistas@estudiopiccinini.com.ar';
 
 /**

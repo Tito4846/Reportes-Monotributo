@@ -1,3 +1,6 @@
+import { CategoriaPipe } from '../../core/categoria';
+import { ClientesStore } from '../../core/services/clientes.store';
+import { urlBorradores } from '../../core/gmail';
 import { Component, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -10,7 +13,6 @@ import { AvisosService } from '../../core/services/avisos.service';
 import { ProcesoStore } from '../../core/services/proceso.store';
 import { Encabezado } from '../../ui/encabezado';
 import { Icono } from '../../ui/icono';
-import { Avatar } from '../../ui/avatar';
 import type { ArchivoReporte, MailParaGmail, Proceso, ResultadoCliente, ResumenEjecucion } from '@shared/models';
 
 const CLAVE_SUBIDOS = 'rm-subidos-gmail';
@@ -25,7 +27,7 @@ const estiloVista = '<style>html,body{margin:0}body{padding:28px 32px 36px;color
  */
 @Component({
   selector: 'app-ejecuciones',
-  imports: [Encabezado, Icono, Avatar, CuitPipe, RouterLink],
+  imports: [Encabezado, Icono, CuitPipe, CategoriaPipe, RouterLink],
   templateUrl: './ejecuciones.html',
 })
 export class Ejecuciones {
@@ -46,7 +48,15 @@ export class Ejecuciones {
   /** «idEjecucion/cuit» de los mails ya subidos a Gmail desde esta PC. */
   private readonly subidos = signal<ReadonlySet<string>>(new Set());
   private readonly cacheMails = new Map<string, MailParaGmail>();
+  private readonly mailsPedidos = new Map<string, Promise<MailParaGmail>>();
   private readonly sanitizer = inject(DomSanitizer);
+  private readonly clientes = inject(ClientesStore);
+  /** Datos actuales del cliente (categoría, actividad, ficha) para la tarjeta del resultado. */
+  protected clienteDe(cuit: string) {
+    return this.clientes.lista().find((c) => c.cuit === cuit) ?? null;
+  }
+  /** Borradores del Gmail de «Nuevo reporte». */
+  protected readonly urlBorradores = computed(() => urlBorradores(this.proc.sistema()?.cuentaGmail));
   private readonly dialogoVista = viewChild.required<ElementRef<HTMLDialogElement>>('dialogoVista');
 
   /** El reporte que se está mirando en la vista previa. */
@@ -101,13 +111,40 @@ export class Ejecuciones {
     });
   }
 
+  /** Ejecuciones ya leídas: al volver a una se muestra al instante y se actualiza por detrás. */
+  private readonly cacheEjecuciones = new Map<string, Proceso>();
+  private readonly pedidas = new Map<string, Promise<Proceso>>();
+
+  private pedirEjecucion(id: string): Promise<Proceso> {
+    let pr = this.pedidas.get(id);
+    if (!pr) {
+      pr = firstValueFrom(this.api.ejecucion(id)).then((p) => (this.cacheEjecuciones.set(id, p), p));
+      pr.finally(() => this.pedidas.delete(id)).catch(() => undefined);
+      this.pedidas.set(id, pr);
+    }
+    return pr;
+  }
+
+  /** Precarga una ejecución (al pasar el mouse por el historial). */
+  protected precargar(id: string): void {
+    if (!this.cacheEjecuciones.has(id) && this.proc.proceso()?.id !== id) void this.pedirEjecucion(id).catch(() => undefined);
+  }
+
+  /** Precarga el mail de un cliente (al pasar el mouse por «Ver»). */
+  protected precargarMail(p: Proceso, r: ResultadoCliente): void {
+    void this.traerMail(p, r).catch(() => undefined);
+  }
+
   private async cargar(id: string) {
     if (this.delDisco()?.id === id) return;
-    this.cargando.set(true);
+    const guardada = this.cacheEjecuciones.get(id);
+    if (guardada) this.delDisco.set(guardada);
+    else this.cargando.set(true);
     try {
-      this.delDisco.set(await firstValueFrom(this.api.ejecucion(id)));
+      const p = await this.pedirEjecucion(id);
+      if (this.idElegido() === id) this.delDisco.set(p);
     } catch {
-      this.delDisco.set(null);
+      if (!guardada) this.delDisco.set(null);
     } finally {
       this.cargando.set(false);
     }
@@ -151,7 +188,13 @@ export class Ejecuciones {
     const clave = `${p.id}/${r.cuit}`;
     let m = this.cacheMails.get(clave);
     if (!m) {
-      m = await firstValueFrom(this.api.mailGmail(p.id!, r.cuit));
+      let pr = this.mailsPedidos.get(clave);
+      if (!pr) {
+        pr = firstValueFrom(this.api.mailGmail(p.id!, r.cuit));
+        this.mailsPedidos.set(clave, pr);
+        pr.finally(() => this.mailsPedidos.delete(clave)).catch(() => undefined);
+      }
+      m = await pr;
       this.cacheMails.set(clave, m);
     }
     return m;

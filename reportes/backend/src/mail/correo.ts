@@ -118,7 +118,7 @@ export function armarEml(opts: {
     `Date: ${new Date().toUTCString()}`,
     ...(opts.de ? [`From: ${opts.de}`] : []),
     `To: ${opts.para}`,
-    `Cc: ${opts.cc}`,
+    ...(opts.cc ? [`Cc: ${opts.cc}`] : []),
     `Subject: ${encabezadoUtf8(opts.asunto)}`,
     'MIME-Version: 1.0',
     `Content-Type: multipart/related; boundary="${limRelated}"`,

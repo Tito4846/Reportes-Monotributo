@@ -8,6 +8,7 @@ import { Icono } from '../../ui/icono';
 import { Avatar } from '../../ui/avatar';
 import type { Cliente } from '@shared/models';
 import { ClienteForm } from './cliente-form';
+import { TraerAcont } from './traer-acont';
 import { ImportarClientes } from './importar-clientes';
 
 type Filtro = 'todos' | 'con_ficha' | 'a_buscar' | 'sin_mail';
@@ -21,7 +22,7 @@ const ANCHO_PANEL = '(min-width: 1024px)';
  */
 @Component({
   selector: 'app-clientes',
-  imports: [CuitPipe, CategoriaPipe, Encabezado, Icono, Avatar, ClienteForm, ImportarClientes],
+  imports: [CuitPipe, CategoriaPipe, Encabezado, Icono, Avatar, ClienteForm, ImportarClientes, TraerAcont],
   templateUrl: './clientes.html',
 })
 export class Clientes {

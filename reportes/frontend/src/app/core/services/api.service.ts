@@ -29,6 +29,10 @@ export class ApiService {
     return this.http.put<Cliente[]>(`/api/clientes/${encodeURIComponent(cuitOriginal)}`, c);
   }
 
+  traerClientesAcont(cuitEstudio: string, password: string) {
+    return this.http.post<ResultadoImportacion & { leidos: number }>('/api/clientes/traer-acont', { cuitEstudio, password });
+  }
+
   importarClientes(lista: Partial<Cliente>[]) {
     return this.http.post<ResultadoImportacion>('/api/clientes/importar', lista);
   }
@@ -78,6 +82,11 @@ export class ApiService {
   /** Sube el JSON de credenciales OAuth de Google Cloud. */
   credencialesGmail(json: unknown) {
     return this.http.post<{ ok: boolean }>('/api/gmail/credenciales', json);
+  }
+
+  /** Guarda en el servidor el Gmail de «Nuevo reporte». */
+  guardarCuentaGmail(gmail: string) {
+    return this.http.put<{ cuenta: string | null }>('/api/gmail/cuenta', { gmail });
   }
 
   /** Gmail API: ¿hay credenciales y cuenta conectada? */

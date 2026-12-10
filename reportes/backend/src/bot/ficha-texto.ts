@@ -70,6 +70,8 @@ export interface DatosGrafico {
   semestres: FilaSemestre[];
   meses: string[];
   series: SerieGrafico[];
+  /** Escala del eje Y tal como la dibuja Acont (si se pudo leer). */
+  escala?: { tope: number; paso: number };
 }
 
 const MONTO = String.raw`\$\s*-?[\d.]+(?:,\d{1,2})?`;

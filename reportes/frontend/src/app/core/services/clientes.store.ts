@@ -43,6 +43,12 @@ export class ClientesStore {
     return r;
   }
 
+  async traerDeAcont(cuitEstudio: string, password: string) {
+    const r = await firstValueFrom(this.api.traerClientesAcont(cuitEstudio, password));
+    this.lista.set(r.lista);
+    return r;
+  }
+
   async correosAcont(datos: unknown): Promise<ResultadoCorreosAcont> {
     const r = await firstValueFrom(this.api.correosAcont(datos));
     this.lista.set(r.lista);

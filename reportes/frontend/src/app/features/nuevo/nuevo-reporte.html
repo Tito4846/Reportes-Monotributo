@@ -177,14 +177,11 @@
               (input)="gmail.set($any($event.target).value)" placeholder="tu.nombre@gmail.com"
               [attr.aria-invalid]="intentado() && !gmailValido()" />
           </span>
-          <span class="campo-ayuda">Los mails salen de esta cuenta y quedan en sus Borradores.</span>
+          <span class="campo-ayuda">Los mails quedan en sus Borradores.</span>
         </label>
       </div>
-    </section>
-
-    <!-- 3 · Generar -->
-    <section class="card" aria-labelledby="t-generar">
-      <div class="card-cuerpo flex flex-col gap-4">
+      <!-- 3 · Generar -->
+      <div class="card-cuerpo nr-generar flex flex-col gap-4" aria-labelledby="t-generar">
         <div class="flex items-end justify-between gap-3">
           <div>
             <span id="t-generar" class="campo-etiqueta">Listo para generar</span>

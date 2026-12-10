@@ -5,7 +5,8 @@ import { CategoriaPipe } from '../../core/categoria';
 import { AvisosService } from '../../core/services/avisos.service';
 import { ClientesStore } from '../../core/services/clientes.store';
 import { ProcesoStore } from '../../core/services/proceso.store';
-import { mensajeDeError } from '../../core/services/api.service';
+import { ApiService, mensajeDeError } from '../../core/services/api.service';
+import { CLAVE_GMAIL } from '../../core/gmail';
 import { Encabezado } from '../../ui/encabezado';
 import { Icono } from '../../ui/icono';
 import type { Cliente } from '@shared/models';
@@ -45,7 +46,9 @@ export class NuevoReporte {
   protected readonly cuitEstudio = signal('');
   protected readonly password = signal('');
   /** Tu Gmail: de ahí sale el mail y ahí quedan los borradores (se guarda en el servidor). */
-  protected readonly gmail = signal('');
+  protected readonly gmail = signal(localStorage.getItem(CLAVE_GMAIL) ?? '');
+  private readonly api = inject(ApiService);
+  private guardadoGmail?: ReturnType<typeof setTimeout>;
   protected readonly gmailValido = computed(() => /^[^@\s,]+@[^@\s,]+\.[^@\s,]+$/.test(this.gmail().trim()));
   protected readonly verClave = signal(false);
   protected readonly busqueda = signal('');
@@ -112,16 +115,22 @@ export class NuevoReporte {
       const c = this.proc.sistema()?.cuentaGmail;
       if (c && !this.gmail()) untracked(() => this.gmail.set(c));
     });
+    // Se guarda solo: en esta PC al instante y en el servidor apenas se deja de escribir.
+    effect(() => {
+      const g = this.gmail().trim();
+      if (!this.gmailValido()) return;
+      localStorage.setItem(CLAVE_GMAIL, g);
+      clearTimeout(this.guardadoGmail);
+      this.guardadoGmail = setTimeout(() => {
+        if (g !== untracked(() => this.proc.sistema()?.cuentaGmail)) this.api.guardarCuentaGmail(g).subscribe({ error: () => undefined });
+      }, 800);
+    });
     try {
       const r = JSON.parse(localStorage.getItem(CLAVE_RECORDADO) ?? 'null') as Recordado | null;
       if (r) {
         this.cuitEstudio.set(r.cuitEstudio ? formatearCuit(r.cuitEstudio) : '');
         if (r.cuits?.length) {
           this.orden.set(r.cuits);
-          const fecha = new Date(r.fecha).toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric' });
-          this.avisoUltimo.set(
-            `Clientes del último reporte (${fecha}): ${r.cuits.length}.`,
-          );
         }
       }
     } catch {

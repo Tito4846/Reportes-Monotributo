@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gmailUsuario } from './ajustes';
 import { ARCHIVO_DATOS_MAIL, ARCHIVOS_REPORTE, CARPETA_EJECUCIONES, CARPETA_SALIDA_DEFAULT, EMAIL_ESTUDIO } from '../config';
@@ -62,18 +62,31 @@ export function resumir(p: Proceso): ResumenEjecucion {
 export async function listarEjecuciones(actual: Proceso): Promise<ResumenEjecucion[]> {
   if (!existsSync(CARPETA_EJECUCIONES)) return [];
   const nombres = (await readdir(CARPETA_EJECUCIONES)).filter((n) => n.endsWith('.json'));
-  const lista: ResumenEjecucion[] = [];
-  for (const n of nombres) {
-    try {
-      const p = JSON.parse(await readFile(join(CARPETA_EJECUCIONES, n), 'utf-8')) as Proceso;
-      if (!p.id) continue;
-      lista.push(resumir(p.id === actual.id ? actual : corregirInterrumpida(p)));
-    } catch {
-      // Un archivo roto no tira abajo el historial.
-    }
-  }
-  return lista.sort((a, b) => b.id.localeCompare(a.id));
+  // En paralelo y con caché por fecha de modificación: solo se relee lo que cambió.
+  const lista = await Promise.all(
+    nombres.map(async (n) => {
+      try {
+        const ruta = join(CARPETA_EJECUCIONES, n);
+        const { mtimeMs } = await stat(ruta);
+        let p = cacheProcesos.get(ruta);
+        if (!p || p.mtime !== mtimeMs) {
+          p = { mtime: mtimeMs, proceso: JSON.parse(await readFile(ruta, 'utf-8')) as Proceso };
+          cacheProcesos.set(ruta, p);
+        }
+        const proc = p.proceso;
+        if (!proc.id) return null;
+        return resumir(proc.id === actual.id ? actual : corregirInterrumpida(proc));
+      } catch {
+        // Un archivo roto no tira abajo el historial.
+        return null;
+      }
+    }),
+  );
+  return lista.filter((x): x is ResumenEjecucion => !!x).sort((a, b) => b.id.localeCompare(a.id));
 }
+
+const cacheProcesos = new Map<string, { mtime: number; proceso: Proceso }>();
+const cacheMails = new Map<string, { mtime: number; mail: MailParaGmail }>();
 
 /** Una que quedó «corriendo» en disco y ya no corre: el servidor se cerró en el medio. */
 export function corregirInterrumpida(p: Proceso): Proceso {
@@ -103,14 +116,27 @@ export async function mailParaGmail(p: Proceso, cuit: string): Promise<MailParaG
   if (!r?.ok || !r.carpeta) return null;
   const ruta = join(r.carpeta, ARCHIVO_DATOS_MAIL);
   if (!existsSync(ruta)) return null;
+  const { mtimeMs } = await stat(ruta);
+  const previo = cacheMails.get(ruta);
+  if (previo && previo.mtime === mtimeMs) return previo.mail;
+  const mail = await armarMailParaGmail(r.carpeta, ruta);
+  cacheMails.set(ruta, { mtime: mtimeMs, mail });
+  return mail;
+}
+
+async function armarMailParaGmail(carpeta: string, ruta: string): Promise<MailParaGmail> {
+  const r = { carpeta };
   const datos = JSON.parse(await readFile(ruta, 'utf-8')) as DatosMail;
 
   let html = datos.html;
-  for (const [cid, archivo] of Object.entries(datos.imagenes)) {
-    const img = join(r.carpeta, archivo);
-    if (!existsSync(img)) continue;
-    const b64 = (await readFile(img)).toString('base64');
-    html = html.split(`cid:${cid}`).join(`data:image/png;base64,${b64}`);
+  const imagenes = await Promise.all(
+    Object.entries(datos.imagenes).map(async ([cid, archivo]) => {
+      const img = join(r.carpeta, archivo);
+      return existsSync(img) ? ([cid, (await readFile(img)).toString('base64')] as const) : null;
+    }),
+  );
+  for (const par of imagenes) {
+    if (par) html = html.split(`cid:${par[0]}`).join(`data:image/png;base64,${par[1]}`);
   }
   // Solo el contenido del <body>: así se pega en Gmail sin <html> de más.
   const cuerpo = /<body[^>]*>([\s\S]*)<\/body>/i.exec(html)?.[1] ?? html;

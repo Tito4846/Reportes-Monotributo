@@ -14,7 +14,7 @@
     <ul class="filas" aria-label="Ejecuciones">
       @for (e of proc.ejecuciones(); track e.id) {
         <li>
-          <a class="fila !items-start" [routerLink]="['/ejecuciones', e.id]" [class.activo]="e.id === idElegido()"
+          <a class="fila !items-start" [routerLink]="['/ejecuciones', e.id]" (pointerenter)="precargar(e.id)" [class.activo]="e.id === idElegido()"
             [attr.aria-current]="e.id === idElegido() ? 'page' : null">
             <span class="ej-fecha"><b>{{ dia(e.inicio) }}</b><small>{{ mesCorto(e.inicio) }}</small></span>
             <span class="min-w-0 flex-1">
@@ -83,6 +83,9 @@
                     <span class="pill" [class.pill-ok]="cuenta().subidos === cuenta().listos" [class.pill-info]="cuenta().subidos !== cuenta().listos">
                       <app-icono nombre="enviar" />{{ cuenta().subidos }}/{{ cuenta().listos }} subidos a Gmail
                     </span>
+                    @if (cuenta().subidos) {
+                      <a class="pill pill-marca" [href]="urlBorradores()" target="_blank" rel="noopener">Abrir Borradores de Gmail</a>
+                    }
                   }
                 </div>
               }
@@ -129,13 +132,24 @@
             <div class="ej-resultados">
               @for (r of p.resultados; track r.cuit) {
                 <article class="resultado" [class.resultado-error]="!r.ok" [class.resultado-subido]="r.ok && subido(p, r)">
-                  <div class="flex min-w-0 items-center gap-3">
-                    <app-avatar [nombre]="r.nombre" />
+                  @let cl = clienteDe(r.cuit);
+                  <div class="res-cab">
+                    <span class="foto-cliente res-foto"><app-icono nombre="persona" [tam]="40" /></span>
                     <div class="min-w-0">
-                      <h3 class="fila-titulo" [title]="r.nombre">{{ r.nombre }}</h3>
-                      <span class="fila-sub mono block">{{ r.cuit | cuit }}</span>
+                      <h3 class="res-nombre" [title]="r.nombre">{{ r.nombre }}</h3>
+                      <span class="res-linea">
+                        <span><b>CUIT:</b> {{ r.cuit | cuit }}</span>
+                        @if (cl?.categoria) {
+                          <span class="cl-categoria" [title]="cl?.actividad ?? ''">{{ cl! | categoria }}</span>
+                        } @else if (r.categoria) {
+                          <span class="cl-categoria">{{ r.categoria }}</span>
+                        }
+                      </span>
                       @if (r.ok && r.mail?.para) {
-                        <span class="fila-sub mt-0.5 flex items-center gap-1" [title]="'Para ' + r.mail?.para">{{ r.mail?.para }}</span>
+                        <span class="fila-sub mt-0.5 block truncate" [title]="'Para ' + r.mail?.para">{{ r.mail?.para }}</span>
+                      }
+                      @if (cl?.url_ficha) {
+                        <a class="res-ficha" [href]="cl!.url_ficha" target="_blank" rel="noopener">Ver ficha <app-icono nombre="derecha" [tam]="13" [trazo]="2.4" /></a>
                       }
                     </div>
                   </div>
@@ -143,7 +157,7 @@
                   @if (r.ok) {
                     <div class="resultado-acciones">
                       @if (r.archivos?.includes('mail')) {
-                        <button type="button" class="btn btn-secundario btn-sm" (click)="verVista(p, r)" [disabled]="abriendoVista() === r.cuit"
+                        <button type="button" class="btn btn-secundario btn-sm" (click)="verVista(p, r)" (pointerenter)="precargarMail(p, r)" (focus)="precargarMail(p, r)" [disabled]="abriendoVista() === r.cuit"
                           [attr.aria-label]="'Ver el reporte de ' + r.nombre" title="Ver cómo queda el reporte">
                           @if (abriendoVista() === r.cuit) { <span class="girador girador-oscuro"></span> } @else { <app-icono nombre="ver" [tam]="16" /> }
                           Ver
@@ -154,6 +168,10 @@
                           title="Ya lo subiste a Gmail desde esta PC. Tocá para subirlo de nuevo.">
                           {{ subiendo() === r.cuit ? 'Subiendo…' : 'Subido · repetir' }}
                         </button>
+                        <a class="btn btn-secundario btn-sm" [href]="urlBorradores()" target="_blank" rel="noopener"
+                          title="Abrir los Borradores de Gmail">
+                          <app-icono nombre="enviar" [tam]="15" /> Ver en Borradores
+                        </a>
                       } @else {
                         <button type="button" class="btn btn-primario btn-sm" (click)="subir(p, r)" [disabled]="subiendo() === r.cuit"
                           [title]="r.mail?.para ? 'Abre Gmail con un mail a ' + r.mail?.para : 'Abre Gmail con el mail copiado'">

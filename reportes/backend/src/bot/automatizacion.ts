@@ -8,7 +8,7 @@ import {
   CARPETA_PERFIL_BOT,
   CARPETA_SALIDA_DEFAULT,
   EMAIL_CC,
-  EMAIL_ESTUDIO,
+  EMAIL_SIN_MAIL,
   URL_CLIENTES_ACONT,
   URL_CONSOLA_ACONT,
   URL_LOGIN_ACONT,
@@ -521,6 +521,22 @@ async function leerBarraFacturacion(page: Page): Promise<number | null> {
   );
 }
 
+/** true si el gráfico de facturación está en «Por Fecha» (el interruptor sin marcar). */
+async function esPorFecha(page: Page): Promise<boolean> {
+  const marcado = await ignorar(() => page.locator('#toggleView_grafico').isChecked({ timeout: 2000 }));
+  return marcado === false;
+}
+
+/** Deja el gráfico en «Por Fecha» (nunca «Devengada»), con clic real y verificando. */
+async function asegurarPorFecha(page: Page): Promise<void> {
+  for (let i = 0; i < 3; i++) {
+    if (await esPorFecha(page)) return;
+    const ok = await ignorar(() => page.locator('#switchIzq_grafico').click({ timeout: 3000 }).then(() => true));
+    if (!ok) await ignorar(() => page.evaluate('seleccionarAnalisisGrafico(false)'));
+    await esperar(page, 1500);
+  }
+}
+
 /** Cuántos meses muestra ahora el gráfico de facturación (el Chart.js con «Emitida» de más meses). */
 async function mesesDelGrafico(page: Page): Promise<number> {
   return (
@@ -616,7 +632,7 @@ async function elegirAnual(page: Page, carpetaCliente: string): Promise<void> {
  * Los valores mes a mes del gráfico de facturación, leídos del Chart.js de la
  * página (los mismos números que dibuja Acont). Vacío si no se pueden leer.
  */
-async function leerGraficoMensual(page: Page): Promise<Pick<DatosGrafico, 'meses' | 'series'>> {
+async function leerGraficoMensual(page: Page): Promise<Pick<DatosGrafico, 'meses' | 'series' | 'escala'>> {
   const datos = await ignorar(() =>
     page.evaluate(() => {
       type Instancia = { canvas?: HTMLCanvasElement; data?: { labels?: unknown[]; datasets?: { label?: string; data?: unknown[] }[] } };
@@ -633,7 +649,13 @@ async function leerGraficoMensual(page: Page): Promise<Pick<DatosGrafico, 'meses
         const n = typeof v === 'number' ? v : typeof v === 'object' && v && 'y' in v ? Number((v as { y: unknown }).y) : Number(v);
         return Number.isFinite(n) ? n : 0;
       };
+      // La escala que dibujó Acont (eje Y): tope y separación de las líneas.
+      const ejes = (elegida as unknown as { scales?: Record<string, { axis?: string; id?: string; max?: number; ticks?: { value?: number }[]; ticksAsNumbers?: number[] }> }).scales ?? {};
+      const ejeY = Object.values(ejes).find((e) => e.axis === 'y' || /^y/i.test(e.id ?? ''));
+      const marcas = (ejeY?.ticksAsNumbers ?? ejeY?.ticks?.map((t) => Number(t.value)) ?? []).filter(Number.isFinite).sort((a, b) => a - b);
+      const escala = ejeY && Number(ejeY.max) > 0 && marcas.length > 1 ? { tope: Number(ejeY.max), paso: marcas[1] - marcas[0] } : undefined;
       return {
+        escala,
         meses: elegida.data!.labels!.map((l) => (Array.isArray(l) ? l.join(' ') : String(l))),
         series: elegida.data!.datasets!.map((d) => ({ nombre: d.label ?? '', valores: (d.data ?? []).map(num) })),
       };
@@ -645,7 +667,7 @@ async function leerGraficoMensual(page: Page): Promise<Pick<DatosGrafico, 'meses
 interface TextosFicha {
   textoSituacion: string;
   textoGrafico: string;
-  mensual: Pick<DatosGrafico, 'meses' | 'series'>;
+  mensual: Pick<DatosGrafico, 'meses' | 'series' | 'escala'>;
   textoComposicion: string;
   limites: Record<string, number>;
   barraPublicada: number | null;
@@ -810,12 +832,17 @@ async function procesarCliente(cliente: Cliente, carpetaBase: string, page: Page
 
   // CAPTURA 2: GRÁFICO — «Por Fecha» primero y después «Anual» (al revés vuelve al semestre).
   await ignorar(() => page.locator('#pestana_facturacion').click({ timeout: 3000 }));
-  await ignorar(() => page.evaluate('seleccionarAnalisisGrafico(false)'));
-  await esperar(page, 1500);
+  await asegurarPorFecha(page);
   await ignorar(() => page.evaluate('crear_grafico_v2(3)'));
   await esperar(page, 1500);
   // Siempre el año completo: Acont abre el gráfico en el semestre actual.
   await elegirAnual(page, carpetaCliente);
+  // Cambiar de vista puede devolverlo a «Devengada»: se revisa y, si hace falta, se vuelve a «Anual».
+  for (let i = 0; i < 3 && !(await esPorFecha(page)); i++) {
+    await asegurarPorFecha(page);
+    if ((await mesesDelGrafico(page)) < 12) await elegirAnual(page, carpetaCliente);
+  }
+  if (!(await esPorFecha(page))) log(`⚠ ${cliente.nombre}: no pude dejar el gráfico en «Por Fecha».`);
   const areaGrafico = page.locator('#area_graficos_h');
   await areaGrafico.waitFor({ state: 'attached' });
   await areaGrafico.screenshot({ path: ruta('grafico') });
@@ -842,7 +869,7 @@ async function procesarCliente(cliente: Cliente, carpetaBase: string, page: Page
 
   // ARMADO DEL MAIL (.eml, se abre como borrador en Outlook)
   let emailDestino = (cliente.email ?? '').trim();
-  if (!emailDestino || !emailDestino.includes('@')) emailDestino = gmailUsuario() || EMAIL_ESTUDIO;
+  if (!emailDestino || !emailDestino.includes('@')) emailDestino = EMAIL_SIN_MAIL;
 
   const cids = nuevosCids();
   const html = armarHtml(
@@ -873,7 +900,7 @@ async function procesarCliente(cliente: Cliente, carpetaBase: string, page: Page
   const eml = armarEml({
     de: gmailUsuario(),
     para: emailDestino,
-    cc: EMAIL_CC,
+    cc: emailDestino.toLowerCase() === EMAIL_CC.toLowerCase() ? '' : EMAIL_CC,
     asunto: `Reporte del estado del monotributo ${mesEspanol()} - ${cliente.nombre}`,
     html,
     imagenes,
@@ -884,7 +911,7 @@ async function procesarCliente(cliente: Cliente, carpetaBase: string, page: Page
   const datosMail: DatosMail = {
     de: gmailUsuario(),
     para: emailDestino,
-    cc: EMAIL_CC,
+    cc: emailDestino.toLowerCase() === EMAIL_CC.toLowerCase() ? '' : EMAIL_CC,
     asunto,
     html,
     imagenes: Object.fromEntries(
@@ -1048,5 +1075,140 @@ async function ejecutar(opts: OpcionesProceso) {
     proceso.actual = null;
     proceso.fin = new Date().toISOString();
     await persistir();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Traer todos los clientes desde Gestión Clientes
+// ---------------------------------------------------------------------------
+
+export interface ClienteDeAcont {
+  nombre: string;
+  cuit: string;
+  url_ficha?: string;
+  categoria?: string;
+  actividad?: string;
+}
+
+/** Lee las tarjetas visibles de Gestión Clientes (las que tienen «Ver ficha»). */
+async function leerTarjetasClientes(page: Page): Promise<ClienteDeAcont[]> {
+  return page.evaluate(() => {
+    const botones = Array.from(document.querySelectorAll('a, button, [role="button"], [onclick]')).filter(
+      (e) => /^\s*ver\s+ficha\b/i.test(e.textContent ?? '') && !e.querySelector('a, button'),
+    );
+    const tarjetaDe = (el: Element): HTMLElement | null => {
+      let tarjeta: Element | null = null;
+      for (let n: Element | null = el, i = 0; n && i < 10; i++, n = n.parentElement) {
+        if (botones.filter((b) => n!.contains(b)).length > 1) break;
+        tarjeta = n;
+      }
+      return tarjeta as HTMLElement | null;
+    };
+    const salida: { nombre: string; cuit: string; url_ficha?: string; categoria?: string; actividad?: string }[] = [];
+    for (const b of botones) {
+      const t = tarjetaDe(b);
+      const texto = t?.innerText ?? t?.textContent ?? '';
+      const m = texto.match(/\b(\d{2})-?(\d{8})-?(\d)\b/);
+      if (!m) continue;
+      const cuit = m[1] + m[2] + m[3];
+      const nombre =
+        texto
+          .split('\n')
+          .map((l) => l.trim())
+          .find((l) => /[a-záéíóúñ]{2}/i.test(l) && !/cuit|cuil|dni|ver ficha|categor|^\d/i.test(l) && l.length > 3) ?? '';
+      const a = b.closest('a');
+      const href = a?.getAttribute('href') ?? '';
+      const url_ficha = a && href && href !== '#' && !href.startsWith('javascript') ? new URL(href, location.href).href : undefined;
+      // «Categoría D», «Cat. D» o «D» suelto en una línea propia.
+      const cat =
+        texto.match(/\bcat(?:egor[ií]a)?\.?\s*:?\s*([A-K])\b/i)?.[1] ??
+        texto.split('\n').map((l) => l.trim()).find((l) => /^[A-K]$/.test(l));
+      const act = /servic/i.test(texto) ? 'Servicios' : /venta|bienes|comerc/i.test(texto) ? 'Venta de bienes' : undefined;
+      salida.push({ nombre, cuit, url_ficha, categoria: cat?.toUpperCase(), actividad: act });
+    }
+    return salida;
+  });
+}
+
+/**
+ * Entra a Acont con la cuenta del estudio y devuelve todos los clientes de
+ * Gestión Clientes (nombre, CUIT y ficha si es un enlace). Baja hasta el final
+ * y recorre las páginas por si el listado se carga de a partes.
+ */
+export async function traerClientesAcont(cuitEstudio: string, password: string): Promise<ClienteDeAcont[]> {
+  if (proceso.estado === 'corriendo') throw new Error('Hay un reporte en curso: esperá a que termine.');
+  const registrar = (m: string) => console.log(`[clientes Acont] ${m}`);
+  const contexto = await chromium.launchPersistentContext(CARPETA_PERFIL_BOT, {
+    channel: 'chrome',
+    headless: false,
+    args: ['--start-maximized'],
+    viewport: null,
+    ignoreDefaultArgs: ['--enable-automation'],
+  });
+  await contexto.addInitScript('globalThis.__name = globalThis.__name || ((fn) => fn);');
+  try {
+    const page = contexto.pages()[0] ?? (await contexto.newPage());
+    page.setDefaultTimeout(12000);
+    await iniciarSesion(page, cuitEstudio.replace(/\D/g, ''), password, registrar);
+    if (!(await irAGestionClientes(page))) {
+      throw new Error(`No pude entrar a «Gestión Clientes» de Acont (quedé en ${page.url()}).`);
+    }
+    await ignorar(() => page.waitForLoadState('networkidle', { timeout: 8000 }));
+    await esperar(page, 1500);
+
+    const todos = new Map<string, ClienteDeAcont>();
+    const sumar = (lista: ClienteDeAcont[]) => {
+      let nuevos = 0;
+      for (const c of lista) {
+        if (!todos.has(c.cuit)) nuevos++;
+        const previo = todos.get(c.cuit);
+        todos.set(c.cuit, { ...previo, ...c, nombre: c.nombre || previo?.nombre || '', url_ficha: c.url_ficha ?? previo?.url_ficha, categoria: c.categoria ?? previo?.categoria, actividad: c.actividad ?? previo?.actividad });
+      }
+      return nuevos;
+    };
+
+    for (let pagina = 0; pagina < 100; pagina++) {
+      // Bajar hasta que no aparezcan más (listados que cargan al hacer scroll).
+      for (let i = 0, quietos = 0; i < 60 && quietos < 3; i++) {
+        const nuevos = sumar(await leerTarjetasClientes(page));
+        quietos = nuevos ? 0 : quietos + 1;
+        await ignorar(() =>
+          page.evaluate(() => {
+            window.scrollTo(0, document.body.scrollHeight);
+            document.querySelectorAll('*').forEach((e) => {
+              if (e.scrollHeight > e.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(e).overflowY)) e.scrollTop = e.scrollHeight;
+            });
+          }),
+        );
+        await esperar(page, 1000);
+      }
+      registrar(`${todos.size} clientes leídos.`);
+      // ¿Hay página siguiente?
+      const siguiente = page
+        .locator('a, button, li')
+        .filter({ hasText: /^\s*(siguiente|›|»|>|next)\s*$/i })
+        .first();
+      const habilitado = await ignorar(async () =>
+        (await siguiente.isVisible({ timeout: 1500 })) &&
+        !(await siguiente.evaluate((e) => e.hasAttribute('disabled') || /disabled/.test(e.className + ' ' + (e.parentElement?.className ?? '')))),
+      );
+      if (!habilitado) break;
+      const antes = todos.size;
+      await siguiente.click({ timeout: 4000 });
+      await ignorar(() => page.waitForLoadState('networkidle', { timeout: 8000 }));
+      await esperar(page, 1500);
+      if (!sumar(await leerTarjetasClientes(page)) && todos.size === antes) break;
+    }
+
+    if (!todos.size) {
+      const carpeta = join(CARPETA_SALIDA_DEFAULT, 'clientes-acont');
+      await mkdir(carpeta, { recursive: true });
+      await ignorar(() => page.screenshot({ path: join(carpeta, 'gestion-clientes.png'), fullPage: true }));
+      await ignorar(async () => writeFile(join(carpeta, 'gestion-clientes.html'), await page.content(), 'utf-8'));
+      throw new Error(`No pude leer clientes en Gestión Clientes. Dejé un diagnóstico en ${carpeta}.`);
+    }
+    return [...todos.values()].map((c) => ({ ...c, nombre: c.nombre || formatearCuit(c.cuit) }));
+  } finally {
+    await ignorar(() => contexto.close());
   }
 }

@@ -343,7 +343,9 @@ function svgBarras(g: DatosGrafico): string {
   const n = g.meses.length;
   const maxApilado = Math.max(0, ...g.meses.map((_, i) => apiladas.reduce((s, x) => s + (x.valores[i] ?? 0), 0)));
   const max = Math.max(maxApilado, ...(principal?.valores ?? [0]));
-  const { tope, paso } = escalaEje(max);
+  // La escala de Acont, si se leyó y alcanza para todas las barras; si no, una propia.
+  const a = g.escala;
+  const { tope, paso } = a && a.paso > 0 && a.tope >= max && a.tope / a.paso <= 20 ? a : escalaEje(max);
   const y = (v: number) => arriba + alto - (v / tope) * alto;
   const col = ancho / Math.max(n, 1);
   const barra = Math.min(26, col * 0.4);

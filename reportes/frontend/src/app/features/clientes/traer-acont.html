@@ -1,0 +1,36 @@
+<section class="card cl-json" aria-labelledby="t-traer-acont">
+  <header class="cl-json-cab">
+    <span class="cl-json-icono" aria-hidden="true">↓</span>
+    <div class="min-w-0 flex-1">
+      <h2 id="t-traer-acont">Traer de Acont</h2>
+      <p>El bot entra con la cuenta del estudio y suma todos los clientes (nombre y CUIT).</p>
+    </div>
+  </header>
+
+  @if (!abierto()) {
+    <button type="button" class="btn btn-secundario w-full" (click)="abierto.set(true)">Traer todos los clientes</button>
+  } @else {
+    <form class="flex flex-col gap-2" (submit)="$event.preventDefault(); traer()" novalidate>
+      <label class="campo">
+        <span class="campo-etiqueta">CUIT del estudio</span>
+        <input class="input mono" inputmode="numeric" autocomplete="username" [value]="cuit()"
+          (input)="cuit.set($any($event.target).value)" placeholder="30-12345678-9" [disabled]="trayendo()" />
+      </label>
+      <label class="campo">
+        <span class="campo-etiqueta">Contraseña</span>
+        <input class="input" type="password" autocomplete="current-password" [value]="password()"
+          (input)="password.set($any($event.target).value)" placeholder="Contraseña de Acont" [disabled]="trayendo()" />
+        <span class="campo-ayuda">No se guarda. Se abre Chrome mientras lee la lista.</span>
+      </label>
+      @if (error(); as e) {
+        <div class="alerta alerta-error" role="alert"><div>{{ e }}</div></div>
+      }
+      <div class="cl-json-pie">
+        <button type="button" class="btn btn-fantasma btn-sm" (click)="abierto.set(false); error.set(null)" [disabled]="trayendo()">Cancelar</button>
+        <button type="submit" class="btn btn-primario" [disabled]="trayendo()">
+          @if (trayendo()) { <span class="girador"></span> Leyendo Acont… } @else { Traer clientes }
+        </button>
+      </div>
+    </form>
+  }
+</section>

@@ -4,7 +4,10 @@ import { gmailUsuario, guardarGmail } from '../datos/ajustes';
 import { chromeInstalado } from '../sistema';
 import { aplicarCorreosAcont, eliminarCliente, guardarCliente, importarClientes, leerClientes } from '../datos/clientes.store';
 import { leerCorreosAcont } from '@shared/correos-acont';
-import { cancelarProceso, estadoProceso, iniciarProceso } from '../bot/automatizacion';
+import { cancelarProceso, estadoProceso, iniciarProceso, traerClientesAcont } from '../bot/automatizacion';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { DATA_DIR } from '../config';
 import {
   corregirInterrumpida,
   eliminarEjecucion,
@@ -57,6 +60,33 @@ api.post(
   manejar(async (req, res) => {
     const lista = Array.isArray(req.body) ? req.body : req.body?.clientes;
     return res.json(await importarClientes(lista));
+  }),
+);
+
+/**
+ * Entra a Acont con la cuenta del estudio, lee todos los clientes de Gestión Clientes
+ * y los suma a la lista (sin duplicar por CUIT; a los que ya estaban no se les cambia el nombre).
+ * Además deja todo en data/clientes-acont.json.
+ */
+api.post(
+  '/clientes/traer-acont',
+  manejar(async (req, res) => {
+    const { cuitEstudio, password } = req.body ?? {};
+    if (String(cuitEstudio ?? '').replace(/\D/g, '').length !== 11 || !password) {
+      return res.status(400).json({ error: 'Completá el CUIT del estudio y la contraseña de Acont.' });
+    }
+    const deAcont = await traerClientesAcont(String(cuitEstudio), String(password));
+    await writeFile(join(DATA_DIR, 'clientes-acont.json'), JSON.stringify({ clientes: deAcont }, null, 2), 'utf-8');
+    const actuales = new Map((await leerClientes()).map((c) => [c.cuit, c]));
+    const lista = deAcont.map((c) => {
+      const previo = actuales.get(c.cuit);
+      return { ...c, nombre: previo?.nombre || c.nombre, url_ficha: previo?.url_ficha || c.url_ficha, categoria: c.categoria || previo?.categoria, actividad: c.actividad || previo?.actividad };
+    });
+    const r = await importarClientes(lista).catch(async () => {
+      // Si alguna ficha no es una dirección válida de Acont, se cargan sin ficha (el bot la busca sola).
+      return importarClientes(lista.map(({ url_ficha: _u, ...c }) => ({ ...c, url_ficha: actuales.get(c.cuit)?.url_ficha })));
+    });
+    return res.json({ ...r, leidos: deAcont.length });
   }),
 );
 

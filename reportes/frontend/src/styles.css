@@ -1249,3 +1249,110 @@ dialog.vista-modal[open] { display: flex; flex-direction: column; }
   box-shadow: none;
 }
 .nr-pantalla .nr-scroll { height: clamp(300px, calc(100dvh - 34rem), 900px); }
+
+/* ---------------------------------------------------------------------------
+   Nuevo reporte · versión compacta (mejor uso del espacio)
+   --------------------------------------------------------------------------- */
+.nr-pantalla { gap: 1rem; }
+.nr-pantalla .encabezado h1 { font-size: 1.4rem; }
+.nr-pantalla .encabezado p { margin-top: 0.15rem; font-size: 0.86rem; }
+
+.nr-pantalla .nr-grilla { gap: 1rem; grid-template-columns: minmax(0, 1fr) clamp(300px, 22vw, 360px); }
+.nr-pantalla .nr-lado { gap: 1rem; }
+
+.nr-pantalla .card { border-radius: 12px; }
+.nr-pantalla .card-cab { padding: 0.75rem 1rem; gap: 0.65rem; }
+.nr-pantalla .card-cab h2 { font-size: 0.95rem; }
+.nr-pantalla .card-cab p { margin-top: 0; font-size: 0.76rem; }
+.nr-pantalla .card-cuerpo { padding: 1rem; }
+.nr-pantalla .card-cuerpo.gap-4 { gap: 0.75rem; }
+.nr-pantalla .paso { width: 1.6rem; height: 1.6rem; border-radius: 8px; font-size: 0.8rem; }
+
+.nr-pantalla .nr-columna-cab { padding: 0.75rem 1rem 0.5rem; }
+.nr-pantalla .nr-buscador { padding: 0 1rem 0.5rem; }
+.nr-pantalla .input { height: 2.3rem; font-size: 0.88rem; }
+.nr-pantalla .filas:has(.tarjeta-cliente),
+.nr-pantalla .nr-lista-elegidos { gap: 0.4rem !important; padding: 0.15rem 1rem 1rem !important; }
+.nr-pantalla .tarjeta-cliente { gap: 0.6rem; padding: 0.45rem 0.7rem; border-radius: 9px; }
+.nr-pantalla .foto-cliente { width: 1.8rem; height: 1.8rem; }
+.nr-pantalla .tc-linea { margin-top: 0.05rem; }
+.nr-pantalla .vacio { padding: 2rem 1rem; gap: 0.4rem; }
+.nr-pantalla .nr-scroll { height: clamp(260px, calc(100dvh - 22rem), 900px); }
+
+.nr-pantalla .nr-resumen-numero { font-size: 1.8rem; }
+.nr-pantalla .checklist { gap: 0.1rem; }
+.nr-pantalla .checklist button { padding: 0.3rem 0.5rem; }
+.nr-pantalla .btn-generar { min-height: 2.6rem; --btn-alto: 2.6rem; }
+/* Panel derecho unificado y alturas a la par del viewport */
+.nr-pantalla .nr-generar { border-top: 1px solid var(--color-borde); background: #fafbfd; }
+.nr-pantalla .nr-generar.gap-4, .nr-pantalla .card-cuerpo.gap-4 { gap: 0.6rem; }
+.nr-pantalla .campo { gap: 0.25rem; }
+.nr-pantalla .nr-resumen-numero { font-size: 1.5rem; }
+.nr-pantalla .checklist button { padding: 0.2rem 0.4rem; font-size: 0.82rem; }
+.nr-pantalla .nr-scroll { height: clamp(260px, calc(100dvh - 19rem), 900px); }
+
+/* Nuevo reporte · pantalla fija al alto de la ventana (sin scroll de página) */
+@media (min-width: 1024px) and (min-height: 600px) {
+  app-root:has(.nr-pantalla) { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+  app-root:has(.nr-pantalla) > .pagina { flex: 1; min-height: 0; padding-top: 1.25rem; padding-bottom: 1.25rem; }
+  .nr-pantalla { flex: 1; min-height: 0; }
+  .nr-pantalla .nr-grilla { flex: 1; min-height: 0; align-items: stretch; }
+  .nr-pantalla .nr-grilla > .card { display: flex; flex-direction: column; min-height: 0; }
+  .nr-pantalla .nr-listas { flex: 1; min-height: 0; }
+  .nr-pantalla .nr-columna { min-height: 0; }
+  .nr-pantalla .nr-scroll { flex: 1; height: auto; min-height: 0; }
+  .nr-pantalla .nr-lado { position: static; min-height: 0; overflow-y: auto; }
+}
+@media (min-width: 1024px) and (min-height: 600px) {
+  app-root:has(.nr-pantalla) > .pagina { padding-top: 0.75rem; padding-bottom: 0.75rem; }
+  .nr-pantalla { gap: 0.75rem; }
+  .nr-pantalla .encabezado { flex-wrap: nowrap; }
+  .nr-pantalla .encabezado h1 { font-size: 1.25rem; }
+  .nr-pantalla .encabezado p { font-size: 0.8rem; margin-top: 0; }
+}
+.nr-pantalla .checklist { display: grid; grid-template-columns: 1fr 1fr; gap: 0.1rem 0.4rem; }
+.nr-pantalla .checklist button { font-size: 0.78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; }
+.nr-pantalla .card-cuerpo { padding: 0.85rem 1rem; }
+
+/* Clientes · pantalla fija al alto de la ventana (sin scroll de página) */
+@media (min-width: 1024px) and (min-height: 600px) {
+  app-root:has(app-clientes) { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+  app-root:has(app-clientes) > .pagina { flex: 1; min-height: 0; padding-top: 0.75rem; padding-bottom: 0.75rem; }
+  app-clientes { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0.75rem; }
+  app-clientes .encabezado h1 { font-size: 1.25rem; }
+  app-clientes .encabezado p { font-size: 0.8rem; margin-top: 0; }
+  app-clientes .cl-grilla { flex: 1; min-height: 0; align-items: stretch; }
+  app-clientes .cl-lista { display: flex; flex-direction: column; min-height: 0; }
+  app-clientes .cl-tabla { flex: 1; min-height: 0; overflow-y: auto; }
+  app-clientes .cl-tabla thead th { position: sticky; top: 0; z-index: 1; background: var(--color-superficie-2, #f7f8fa); }
+  app-clientes .cl-lado { position: static; min-height: 0; max-height: none; overflow-y: auto; }
+}
+/* Clientes · panel derecho compacto */
+app-clientes .cl-lado { gap: 0.75rem; }
+app-clientes .cl-resumen { gap: 0.5rem; padding: 0.85rem 1rem; }
+app-clientes .cl-resumen dl { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; }
+app-clientes .cl-resumen dl > div { flex-direction: column; align-items: flex-start; padding: 0.4rem 0.6rem; border: 1px solid var(--color-borde); border-radius: 8px; }
+app-clientes .cl-resumen dt { font-size: 0.74rem; }
+app-clientes .cl-resumen dd { font-size: 1.1rem; }
+app-clientes .cl-resumen p { font-size: 0.76rem; }
+app-clientes .cl-resumen .btn { min-height: 2.3rem; --btn-alto: 2.3rem; }
+app-clientes .cl-json { gap: 0.5rem; padding: 0.85rem 1rem; }
+app-clientes .cl-json-texto { min-height: 0; height: 4.5rem; }
+
+/* Ejecuciones · cabecera del resultado al estilo de la tarjeta de Acont */
+.res-cab { display: flex; align-items: flex-start; gap: 0.9rem; min-width: 0; }
+.res-foto { width: 3.4rem; height: 3.4rem; }
+.res-nombre { font-size: 1rem; font-weight: 650; color: var(--color-texto); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.res-linea { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.6rem; margin-top: 0.15rem; font-size: 0.86rem; color: var(--color-suave); font-variant-numeric: tabular-nums; }
+.res-linea b { color: var(--color-texto); font-weight: 600; }
+.res-linea .cl-categoria { height: 1.45rem; font-size: 0.74rem; }
+.res-ficha { display: inline-flex; align-items: center; gap: 0.15rem; margin-top: 0.3rem; font-size: 0.8rem; font-weight: 600; color: var(--color-marca); }
+.res-ficha:hover { text-decoration: underline; }
+
+/* Ejecuciones · menos espacio arriba */
+.pagina:has(> app-ejecuciones) { padding-top: 0.75rem; }
+app-ejecuciones { display: flex; flex-direction: column; gap: 0.75rem; }
+app-ejecuciones > app-encabezado .encabezado, app-ejecuciones .encabezado { align-items: center; }
+app-ejecuciones .encabezado h1 { font-size: 1.25rem; }
+app-ejecuciones .encabezado p { font-size: 0.8rem; margin-top: 0; }
+app-ejecuciones .encabezado .btn { --btn-alto: 2.3rem; min-height: 2.3rem; }
