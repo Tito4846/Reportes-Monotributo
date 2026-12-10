@@ -164,6 +164,40 @@ kbd {
   line-height: 1.2;
 }
 
+/* Número de versión, al lado del nombre. */
+.marca-version {
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.14);
+  border: 1px solid rgb(255 255 255 / 0.28);
+  color: rgb(255 255 255 / 0.9);
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.marca-derecha { display: flex; align-items: center; gap: 0.6rem; }
+
+/* Botón «Actualizar a vX»: resalta sobre la barra azul. */
+.marca-actualizar {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.3rem 0.85rem;
+  border-radius: 999px;
+  border: 0;
+  background: #fff;
+  color: var(--color-marca-fuerte);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 1px 6px rgb(0 0 0 / 0.25);
+}
+.marca-actualizar:hover { background: #eaf0f7; }
+.marca-actualizar.actualizando { cursor: default; background: rgb(255 255 255 / 0.9); }
+
 /* Pestañas: botones translúcidos; la activa en blanco con una línea celeste abajo. */
 .nav { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 

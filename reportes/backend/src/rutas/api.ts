@@ -2,6 +2,7 @@ import express, { type Request, type Response } from 'express';
 import { CARPETA_SALIDA_DEFAULT } from '../config';
 import { gmailUsuario, guardarGmail } from '../datos/ajustes';
 import { chromeInstalado } from '../sistema';
+import { buscarActualizacion, instalarActualizacion } from '../actualizacion';
 import { aplicarCorreosAcont, eliminarCliente, guardarCliente, importarClientes, leerClientes } from '../datos/clientes.store';
 import { leerCorreosAcont } from '@shared/correos-acont';
 import { cancelarProceso, estadoProceso, iniciarProceso, traerClientesAcont } from '../bot/automatizacion';
@@ -48,6 +49,17 @@ api.get('/estado', (_req, res) => {
   };
   res.json(estado);
 });
+
+// ---------- Actualizaciones (solo la app instalada) ----------
+api.get('/actualizacion', manejar(async (req, res) => res.json(await buscarActualizacion(req.query['forzar'] === '1'))));
+
+api.post(
+  '/actualizacion/instalar',
+  manejar(async (_req, res) => {
+    if (estadoProceso().estado === 'corriendo') throw new Error('Hay un reporte en curso: esperá a que termine para actualizar.');
+    return res.json({ version: await instalarActualizacion() });
+  }),
+);
 
 // ---------- Clientes ----------
 api.get('/clientes', manejar(async (_req, res) => res.json(await leerClientes())));

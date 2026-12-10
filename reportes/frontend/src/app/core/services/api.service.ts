@@ -50,6 +50,15 @@ export class ApiService {
     return this.http.get<EstadoSistema>('/api/estado');
   }
 
+  /** ¿Hay una versión nueva de la app instalada? (en desarrollo, nunca) */
+  buscarActualizacion(forzar = false) {
+    return this.http.get<{ actual: string; nueva?: string; notas?: string }>(`/api/actualizacion${forzar ? '?forzar=1' : ''}`);
+  }
+
+  instalarActualizacion() {
+    return this.http.post<{ version: string }>('/api/actualizacion/instalar', {});
+  }
+
   estadoProceso() {
     return this.http.get<Proceso>('/api/proceso');
   }

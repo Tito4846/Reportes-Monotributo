@@ -106,9 +106,6 @@
                 <span class="tc-linea">
                   <span><b>CUIT:</b> {{ c.cuit | cuit }}</span>
                   @if (c.categoria) { <span class="cl-categoria" [title]="c.actividad ?? ''">{{ c | categoria }}</span> }
-                  @if (etiquetaReporte(c.cuit); as e) {
-                    <span class="pill" [class.pill-aviso]="e.repetido" [class.pill-marca]="!e.repetido" [title]="e.titulo">{{ e.texto }}</span>
-                  }
                 </span>
               </span>
               <span class="nr-acciones-fila">

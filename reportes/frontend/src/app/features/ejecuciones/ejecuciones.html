@@ -19,7 +19,7 @@
             <span class="ej-fecha"><b>{{ dia(e.inicio) }}</b><small>{{ mesCorto(e.inicio) }}</small></span>
             <span class="min-w-0 flex-1">
               <span class="flex items-center justify-between gap-2">
-                <span class="fila-titulo">{{ hora(e.inicio) }} hs</span>
+                <span class="fila-titulo min-w-0 truncate" [title]="nombres(e)">{{ nombres(e) }}</span>
                 @switch (e.estado) {
                   @case ('corriendo') { <span class="pill pill-marca"><span class="punto latido"></span>En curso</span> }
                   @case ('error') { <span class="pill pill-error">Cortada</span> }
@@ -31,7 +31,7 @@
                   }
                 }
               </span>
-              <span class="fila-sub block" [title]="nombres(e)">{{ nombres(e) }}</span>
+              <span class="fila-sub block">{{ hora(e.inicio) }} hs</span>
               <span class="progreso progreso-mini mt-2 block" [class.progreso-ok]="e.estado !== 'corriendo' && !e.conError"
                 [class.progreso-aviso]="e.estado !== 'corriendo' && e.conError" [class.progreso-vivo]="e.estado === 'corriendo'">
                 <span class="progreso-relleno block" [style.width.%]="e.total ? ((e.listos + e.conError) / e.total) * 100 : 0"></span>

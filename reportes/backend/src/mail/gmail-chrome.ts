@@ -1,4 +1,4 @@
-import { chromium, type BrowserContext } from 'playwright-core';
+import { chromium, type BrowserContext, type Page } from 'playwright-core';
 import { CARPETA_PERFIL_BOT } from '../config';
 import type { MailParaGmail } from '@shared/models';
 
@@ -49,6 +49,31 @@ function urlCompose(m: MailParaGmail): string {
   return `https://mail.google.com/mail/?${q.toString().replace(/\+/g, '%20')}${cuenta}`;
 }
 
+/**
+ * Sin sesión, mail.google.com no pide entrar: redirige a la página de
+ * publicidad de Google Workspace. Por eso, para iniciar sesión se va directo
+ * a la pantalla de Google, que al terminar vuelve al borrador.
+ */
+function urlLogin(m: MailParaGmail): string {
+  const q = new URLSearchParams({ service: 'mail', continue: urlCompose(m) });
+  if (m.cuenta && m.cuenta.includes('@')) q.set('Email', m.cuenta);
+  return `https://accounts.google.com/ServiceLogin?${q.toString()}`;
+}
+
+/** ¿La página quedó fuera de Gmail (login o publicidad de Workspace)? */
+const sinSesion = (url: string) => !/^https:\/\/mail\.google\.com\//.test(url);
+
+/** Espera el cuerpo del borrador; corta antes si Gmail mandó a otra página (no hay sesión). */
+async function esperarCompose(page: Page, timeout: number): Promise<boolean> {
+  const fin = Date.now() + timeout;
+  while (Date.now() < fin) {
+    if (await page.locator(SELECTOR_CUERPO).first().isVisible().catch(() => false)) return true;
+    if (sinSesion(page.url()) && !page.url().startsWith('about:')) return false;
+    await page.waitForTimeout(500);
+  }
+  return false;
+}
+
 async function borrador(m: MailParaGmail, ocupado: () => boolean): Promise<void> {
   if (ocupado()) throw new Error('Hay un reporte en curso usando Chrome: esperá a que termine para subir a Gmail.');
 
@@ -56,16 +81,33 @@ async function borrador(m: MailParaGmail, ocupado: () => boolean): Promise<void>
   let contexto = await abrir(false);
   let page = contexto.pages()[0] ?? (await contexto.newPage());
   await page.goto(urlCompose(m)).catch(() => undefined);
-  const listo = await page.locator(SELECTOR_CUERPO).first().waitFor({ state: 'visible', timeout: 25000 }).then(() => true, () => false);
+  const listo = await esperarCompose(page, 25000);
   if (!listo) {
+    const hayQueEntrar = sinSesion(page.url());
     await contexto.close().catch(() => undefined);
     contexto = await abrir(true);
     page = contexto.pages()[0] ?? (await contexto.newPage());
-    await page.goto(urlCompose(m)).catch(() => undefined);
-    await page.locator(SELECTOR_CUERPO).first().waitFor({ state: 'visible', timeout: ESPERA_LOGIN_MS }).catch(async () => {
+    await page.goto(hayQueEntrar ? urlLogin(m) : urlCompose(m)).catch(() => undefined);
+    // Se espera a que entres a tu cuenta. Si después de entrar Google lleva a la
+    // bandeja en vez del borrador, se vuelve a abrir el borrador una vez.
+    const fin = Date.now() + ESPERA_LOGIN_MS;
+    let reabierto = false;
+    let abierto = false;
+    while (Date.now() < fin && !abierto) {
+      abierto = await esperarCompose(page, 8000).catch(() => false);
+      if (abierto) break;
+      if (page.isClosed()) break;
+      if (!reabierto && !sinSesion(page.url())) {
+        reabierto = true;
+        await page.goto(urlCompose(m)).catch(() => undefined);
+      } else {
+        await page.waitForTimeout(1500).catch(() => undefined);
+      }
+    }
+    if (!abierto) {
       await contexto.close().catch(() => undefined);
-      throw new Error('No se pudo abrir Gmail: entrá a tu cuenta en la ventana de Chrome que se abre y volvé a tocar «Subir a Gmail».');
-    });
+      throw new Error('No se pudo abrir Gmail: entrá a tu cuenta de Google en la ventana de Chrome que se abre y volvé a tocar «Subir a Gmail».');
+    }
   }
 
   try {

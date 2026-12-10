@@ -19,7 +19,6 @@ interface Recordado {
 }
 
 const CLAVE_RECORDADO = 'rm-ultimo-reporte';
-const ORDINALES = ['1er', '2do', '3er', '4to', '5to', '6to', '7mo', '8vo', '9no'];
 
 /**
  * «Nuevo reporte», con el diseño de «Nuevo control» de control-fct: a la
@@ -97,18 +96,6 @@ export class NuevoReporte {
     ];
   });
 
-  /** Reportes que ya salieron bien este mes, por CUIT (del historial). */
-  private readonly reportesDelMes = computed(() => {
-    const ahora = new Date();
-    const cuenta = new Map<string, number>();
-    for (const e of this.proc.ejecuciones()) {
-      const d = e.inicio ? new Date(e.inicio) : null;
-      if (!d || d.getMonth() !== ahora.getMonth() || d.getFullYear() !== ahora.getFullYear()) continue;
-      for (const c of e.clientes) if (c.ok) cuenta.set(c.cuit, (cuenta.get(c.cuit) ?? 0) + 1);
-    }
-    return cuenta;
-  });
-
   constructor() {
     // El Gmail guardado en el servidor (GET /api/estado → cuentaGmail).
     effect(() => {
@@ -136,14 +123,6 @@ export class NuevoReporte {
     } catch {
       // Recordado roto: se empieza de cero.
     }
-  }
-
-  protected etiquetaReporte(cuit: string): { texto: string; repetido: boolean; titulo: string } | null {
-    const hechos = this.reportesDelMes().get(cuit) ?? 0;
-    const texto = `${ORDINALES[hechos] ?? `${hechos + 1}°`} reporte`;
-    return hechos
-      ? { texto, repetido: true, titulo: `Ya se le armó ${hechos === 1 ? 'un reporte' : hechos + ' reportes'} este mes: queda en otra carpeta y no pisa los anteriores.` }
-      : { texto, repetido: false, titulo: 'Primer reporte del mes para este cliente.' };
   }
 
   protected sumar(cuit: string) {

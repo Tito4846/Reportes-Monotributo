@@ -64,6 +64,10 @@ export interface FilaSemestre {
 export interface SerieGrafico {
   nombre: string;
   valores: number[];
+  /** Color de la serie en Acont (si se pudo leer). */
+  color?: string;
+  /** Pila de Chart.js: las series con la misma pila van una encima de otra. */
+  pila?: string;
 }
 
 export interface DatosGrafico {
@@ -72,6 +76,8 @@ export interface DatosGrafico {
   series: SerieGrafico[];
   /** Escala del eje Y tal como la dibuja Acont (si se pudo leer). */
   escala?: { tope: number; paso: number };
+  /** PNG (data URL) del gráfico tal como lo dibuja Acont. */
+  imagen?: string;
 }
 
 const MONTO = String.raw`\$\s*-?[\d.]+(?:,\d{1,2})?`;

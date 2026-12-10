@@ -10,7 +10,9 @@
     "build": "npm run build -w frontend",
     "start": "npm run start -w backend",
     "typecheck": "npm run typecheck -w backend",
-    "test": "npm run test -w backend && npm run test -w frontend -- --watch=false"
+    "test": "npm run test -w backend && npm run test -w frontend -- --watch=false",
+    "instalador": "node instalador/empaquetar.mjs",
+    "publicar": "node instalador/publicar.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.2.1"

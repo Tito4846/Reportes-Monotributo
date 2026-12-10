@@ -6,8 +6,13 @@ const RAIZ_BACKEND = resolve(import.meta.dirname, '..');
 /** Puerto de la API (y de la app compilada). Se cambia con API_PORT. */
 export const PUERTO = Number(process.env['API_PORT'] || 4000);
 
+/** Dirección donde escucha el servidor. La app instalada usa 127.0.0.1 (solo esta PC). */
+export const HOST = process.env['API_HOST'] || undefined;
+
 /** La app de Angular compilada (`npm run build`); si existe, el backend también la sirve. */
-export const CARPETA_FRONTEND = resolve(RAIZ_BACKEND, '..', 'frontend', 'dist', 'browser');
+export const CARPETA_FRONTEND = resolve(
+  process.env['FRONTEND_DIR'] || join(RAIZ_BACKEND, '..', 'frontend', 'dist', 'browser'),
+);
 
 /**
  * Carpeta donde se guardan los datos locales (clientes.json, el perfil de

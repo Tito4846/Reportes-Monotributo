@@ -7,6 +7,16 @@
         <span class="marca-logo"><app-icono nombre="grafico" [tam]="18" [trazo]="2.4" /></span>
         <span class="marca-titulo">Reportes Monotributo</span>
       </a>
+      <div class="marca-derecha">
+        @if (actualizando()) {
+          <span class="marca-actualizar actualizando"><span class="punto latido"></span>Actualizando a v{{ nueva() }}… la app se recarga sola</span>
+        } @else if (nueva()) {
+          <button type="button" class="marca-actualizar" (click)="actualizar()" [title]="notas() || 'Bajar e instalar la versión nueva'">
+            Actualizar a v{{ nueva() }}
+          </button>
+        }
+        <span class="marca-version" title="Versión de la app">v{{ version }}</span>
+      </div>
     </div>
 
     <!-- Fila inferior: pestañas -->

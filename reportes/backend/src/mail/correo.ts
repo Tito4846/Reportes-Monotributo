@@ -17,6 +17,8 @@ export interface DatosCorreo {
   deuda: string | null;
   /** Se pudo capturar el detalle de la deuda (si no, solo se menciona el importe). */
   conImagenDeuda: boolean;
+  /** false si el gráfico no quedó en «Anual» + «Por Fecha»: el mail va sin él. */
+  conImagenGrafico?: boolean;
 }
 
 export interface ImagenInline {
@@ -73,9 +75,13 @@ export function armarHtml(d: DatosCorreo, cids: ReturnType<typeof nuevosCids>): 
   html += `
         <br>
         <img src="cid:${cids.estado}" style="display: block; width: 100%; max-width: 1100px; height: auto;">
+  `;
+  if (d.conImagenGrafico !== false) {
+    html += `
         <br>
         <img src="cid:${cids.grafico}" style="display: block; width: 100%; max-width: 1100px; height: auto;">
   `;
+  }
 
   if (d.deuda && d.conImagenDeuda) {
     html += `

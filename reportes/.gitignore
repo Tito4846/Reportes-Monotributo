@@ -15,3 +15,7 @@ backend/data/*
 .DS_Store
 Thumbs.db
 .idea/
+
+# Instalador de Windows (se genera con npm run instalador)
+instalador/app/
+instalador/salida/

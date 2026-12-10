@@ -24,6 +24,7 @@ const ESTILO = `
   body { margin: 0; padding: 16px; background: #fff; font-family: "Segoe UI", Arial, Helvetica, sans-serif; color: #2d2f36; -webkit-font-smoothing: antialiased; }
   .panel { background: #fff; padding: 4px; }
   .ancho-grafico { width: 760px; }
+  .grafico-acont { display: block; width: 100%; height: auto; }
   .ancho-deuda { width: 760px; }
   .ancho-deuda.doble { width: 1040px; }
 
@@ -313,7 +314,8 @@ export function htmlDeuda(d: DatosDeuda, e: Encabezado): string {
 const COLORES: Record<string, string> = { emitida: '#4a9bc1', personal: '#f9b8b0', actividad: '#f47364' };
 const COLORES_RESTO = ['#4a9bc1', '#f9b8b0', '#f47364', '#8b9dc3', '#6cc3a0'];
 
-function colorSerie(nombre: string, i: number): string {
+function colorSerie(nombre: string, i: number, color?: string): string {
+  if (color) return color;
   return COLORES[nombre.toLowerCase()] ?? COLORES_RESTO[i % COLORES_RESTO.length];
 }
 
@@ -333,24 +335,39 @@ function escalaEje(max: number): { tope: number; paso: number } {
 function svgBarras(g: DatosGrafico): string {
   const W = 752;
   const H = 360;
-  const izq = 76;
+  const izq = 86;
   const der = 6;
-  const abajo = 30;
+  const abajo = 52;
   const arriba = 8;
   const ancho = W - izq - der;
   const alto = H - abajo - arriba;
-  const [principal, ...apiladas] = g.series;
+  // Grupos de barras: los de Acont (stack de Chart.js) o, si no vinieron, la primera
+  // serie sola y el resto apiladas al lado (Emitida | Personal + Actividad).
+  const conIndice = g.series.map((serie, k) => ({ serie, k }));
+  const grupos: { serie: (typeof g.series)[number]; k: number }[][] = [];
+  if (g.series.some((x) => x.pila)) {
+    const orden: string[] = [];
+    for (const x of conIndice) {
+      const id = x.serie.pila ?? `solo-${x.k}`;
+      let i = orden.indexOf(id);
+      if (i === -1) { orden.push(id); grupos.push([]); i = orden.length - 1; }
+      grupos[i].push(x);
+    }
+  } else {
+    grupos.push(conIndice.slice(0, 1));
+    if (conIndice.length > 1) grupos.push(conIndice.slice(1));
+  }
   const n = g.meses.length;
-  const maxApilado = Math.max(0, ...g.meses.map((_, i) => apiladas.reduce((s, x) => s + (x.valores[i] ?? 0), 0)));
-  const max = Math.max(maxApilado, ...(principal?.valores ?? [0]));
+  const max = Math.max(0, ...g.meses.map((_, i) => Math.max(...grupos.map((gr) => gr.reduce((t, x) => t + Math.max(0, x.serie.valores[i] ?? 0), 0)))));
   // La escala de Acont, si se leyó y alcanza para todas las barras; si no, una propia.
   const a = g.escala;
-  const { tope, paso } = a && a.paso > 0 && a.tope >= max && a.tope / a.paso <= 20 ? a : escalaEje(max);
+  const { tope, paso } = a && a.paso > 0 && a.tope > 0 ? a : escalaEje(max);
   const y = (v: number) => arriba + alto - (v / tope) * alto;
   const col = ancho / Math.max(n, 1);
-  const barra = Math.min(26, col * 0.4);
+  // Como Chart.js: cada grupo ocupa ~80% de la columna y las barras dejan un hueco entre sí.
+  const barra = Math.min(24, (col * 0.72) / Math.max(grupos.length, 1));
 
-  let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" font-family="Segoe UI, Arial" font-size="12.5">`;
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" font-family="Arial, Helvetica, sans-serif" font-size="14">`;
   for (let v = 0; v <= tope + 1e-6; v += paso) {
     s += `<line x1="${izq}" x2="${W - der}" y1="${y(v)}" y2="${y(v)}" stroke="#e6e7eb"/>`;
     s += `<text x="${izq - 8}" y="${y(v) + 4}" text-anchor="end" fill="#2d2f36">${Math.round(v).toLocaleString('es-AR')}</text>`;
@@ -358,18 +375,22 @@ function svgBarras(g: DatosGrafico): string {
   g.meses.forEach((mes, i) => {
     const x0 = izq + col * i;
     s += `<line x1="${x0}" x2="${x0}" y1="${arriba}" y2="${arriba + alto + 5}" stroke="#e6e7eb"/>`;
-    const xa = x0 + col / 2 - barra - 1;
-    const xb = x0 + col / 2 + 1;
-    const v = principal?.valores[i] ?? 0;
-    if (v > 0) s += `<rect x="${xa}" y="${y(v)}" width="${barra}" height="${y(0) - y(v)}" fill="${colorSerie(principal.nombre, 0)}"/>`;
-    let base = 0;
-    apiladas.forEach((serie, k) => {
-      const w = serie.valores[i] ?? 0;
-      if (w <= 0) return;
-      s += `<rect x="${xb}" y="${y(base + w)}" width="${barra}" height="${y(base) - y(base + w)}" fill="${colorSerie(serie.nombre, k + 1)}"/>`;
-      base += w;
+    const hueco = 4;
+    const inicio = x0 + col / 2 - (barra * grupos.length + hueco * (grupos.length - 1)) / 2;
+    grupos.forEach((gr, j) => {
+      const xb = inicio + j * (barra + hueco);
+      let base = 0;
+      for (const { serie, k } of gr) {
+        const w = serie.valores[i] ?? 0;
+        if (w <= 0) continue;
+        s += `<rect x="${xb}" y="${y(base + w)}" width="${barra}" height="${y(base) - y(base + w)}" fill="${colorSerie(serie.nombre, k, serie.color)}"/>`;
+        base += w;
+      }
     });
-    s += `<text x="${x0 + col / 2}" y="${H - 8}" text-anchor="middle" fill="#1f2128">${esc(mes)}</text>`;
+    // Meses en diagonal, como los dibuja Acont.
+    const xm = x0 + col / 2 + 6;
+    const ym = arriba + alto + 16;
+    s += `<text x="${xm}" y="${ym}" text-anchor="end" transform="rotate(-35 ${xm} ${ym})" fill="#1f2128" font-size="14">${esc(mes)}</text>`;
   });
   s += `<line x1="${W - der}" x2="${W - der}" y1="${arriba}" y2="${arriba + alto}" stroke="#e6e7eb"/>`;
   s += `<line x1="${izq}" x2="${W - der}" y1="${y(0)}" y2="${y(0)}" stroke="#a9adb6"/></svg>`;
@@ -383,11 +404,11 @@ export function htmlGrafico(g: DatosGrafico, e: Encabezado): string {
       return `<tr class="${total ? 'total' : ''}"><td class="${total ? 'verde' : ''}">${esc(f.nombre)}</td><td class="ing">${esc(f.ingresos)}</td><td class="gas">${esc(f.gastos)}</td></tr>`;
     })
     .join('');
-  const leyenda = g.series.map((s, i) => `<span style="--c:${colorSerie(s.nombre, i)}">${esc(s.nombre)}</span>`).join('');
+  const leyenda = g.series.map((s, i) => `<span style="--c:${colorSerie(s.nombre, i, s.color)}">${esc(s.nombre)}</span>`).join('');
   return pagina(`<div class="panel ancho-grafico" id="panel">
     ${cabecera('Gráfico de facturación', 'por fecha', e)}
     ${filas ? `<table class="sem"><thead><tr><th></th><th class="ing">Ingresos</th><th class="gas">Gastos</th></tr></thead><tbody>${filas}</tbody></table><div class="linea"></div>` : ''}
-    ${g.meses.length && g.series.length ? `<div class="leyenda">${leyenda}</div>${svgBarras(g)}` : ''}
+    ${g.imagen ? `<img class="grafico-acont" src="${g.imagen}" alt="">` : g.meses.length && g.series.length ? `<div class="leyenda">${leyenda}</div>${svgBarras(g)}` : ''}
   </div>`);
 }
 
@@ -461,13 +482,13 @@ export const EJEMPLO_DEUDA: DatosDeuda = {
 
 export const EJEMPLO_GRAFICO: DatosGrafico = {
   semestres: [
-    { nombre: '1º sem. 26', ingresos: '$ 13.409.660', gastos: '$ 16.227.576' },
-    { nombre: '2º sem. 26', ingresos: '$ 11.681.492', gastos: '$ 22.256.617' },
-    { nombre: 'Anual', ingresos: '$ 25.091.152', gastos: '$ 38.484.192' },
+    { nombre: '1º sem. 26', ingresos: '$ 15.540.000', gastos: '$ 16.227.576' },
+    { nombre: '2º sem. 26', ingresos: '$ 9.190.000', gastos: '$ 22.256.617' },
+    { nombre: 'Anual', ingresos: '$ 24.730.000', gastos: '$ 38.484.192' },
   ],
   meses: ['Ene 26', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic 26'],
   series: [
-    { nombre: 'Emitida', valores: [0, 5750000, 3420000, 0, 4200000, 0, 3820000, 700000, 2310000, 4000000, 760000, 0] },
+    { nombre: 'Emitida', valores: [2680000, 2930000, 3480000, 2370000, 1770000, 2310000, 1470000, 680000, 2300000, 3990000, 750000, 0] },
     { nombre: 'Personal', valores: [760000, 1160000, 150000, 4520000, 430000, 950000, 3160000, 790000, 1350000, 1700000, 1380000, 620000] },
     { nombre: 'Actividad', valores: [1070000, 1440000, 1240000, 1290000, 1310000, 1780000, 2270000, 1640000, 2540000, 2550000, 2060000, 2080000] },
   ],

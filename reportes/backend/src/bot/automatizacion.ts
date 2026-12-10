@@ -57,6 +57,20 @@ function log(msg: string) {
 
 const esperar = (page: Page, ms: number) => page.waitForTimeout(ms);
 
+/**
+ * Ventana de Chrome de los bots de Acont: oculta (fuera de la pantalla), con
+ * un tamaño fijo de monitor Full HD para que las capturas salgan siempre
+ * iguales. Es un Chrome normal, no «headless»: la página se ve y se comporta
+ * igual que con la ventana a la vista. Con BOT_VISIBLE=1 se ve (para revisar).
+ */
+function ventanaBot() {
+  if (process.env['BOT_VISIBLE'] === '1') return { args: ['--start-maximized'], viewport: null };
+  return {
+    args: ['--window-position=-32000,-32000', '--window-size=1920,1080'],
+    viewport: { width: 1920, height: 960 },
+  };
+}
+
 function formatearPesos(valor: number): string {
   return (
     '$ ' +
@@ -522,18 +536,65 @@ async function leerBarraFacturacion(page: Page): Promise<number | null> {
 }
 
 /** true si el gráfico de facturación está en «Por Fecha» (el interruptor sin marcar). */
-async function esPorFecha(page: Page): Promise<boolean> {
-  const marcado = await ignorar(() => page.locator('#toggleView_grafico').isChecked({ timeout: 2000 }));
-  return marcado === false;
+/** Botón «Anual» del gráfico activo (Acont le pone la clase «activo»). */
+async function anualActivo(page: Page): Promise<boolean> {
+  const r = await ignorar(() =>
+    page.locator('#btn_graph_3').evaluate((e) => e.classList.contains('activo') || !e.classList.contains('inactivo'), undefined, { timeout: 2000 }),
+  );
+  return r === true;
 }
 
-/** Deja el gráfico en «Por Fecha» (nunca «Devengada»), con clic real y verificando. */
+/** El gráfico está en «Anual» y en «Por Fecha», según los propios controles de Acont. */
+async function graficoAnualPorFecha(page: Page): Promise<boolean> {
+  return (await esPorFecha(page)) && (await anualActivo(page));
+}
+
+async function esPorFecha(page: Page): Promise<boolean> {
+  // Mira el interruptor visible (puede haber más de uno en la página) y el texto activo.
+  const r = await ignorar(() =>
+    page.evaluate(() => {
+      const visibles = Array.from(document.querySelectorAll<HTMLInputElement>('#toggleView_grafico, input[id^="toggleView_grafico"]')).filter(
+        (e) => (e.closest('label') ?? e).getClientRects().length > 0,
+      );
+      const t = visibles[0] ?? document.querySelector<HTMLInputElement>('#toggleView_grafico');
+      if (!t) return null;
+      const izq = document.querySelector('#switchIzq_grafico');
+      return !t.checked || !!izq?.classList.contains('texto-activo');
+    }),
+  );
+  return r === true;
+}
+
+/** Deja el gráfico en «Por Fecha» (nunca «Devengada»): prueba varias formas y verifica cada una. */
 async function asegurarPorFecha(page: Page): Promise<void> {
-  for (let i = 0; i < 3; i++) {
-    if (await esPorFecha(page)) return;
-    const ok = await ignorar(() => page.locator('#switchIzq_grafico').click({ timeout: 3000 }).then(() => true));
-    if (!ok) await ignorar(() => page.evaluate('seleccionarAnalisisGrafico(false)'));
-    await esperar(page, 1500);
+  const intentos: [string, () => Promise<unknown>][] = [
+    ['clic en «Por Fecha»', () => page.locator('#switchIzq_grafico').click({ timeout: 3000 })],
+    ['función de Acont', () => page.evaluate('seleccionarAnalisisGrafico(false)')],
+    ['clic en el interruptor', () => page.locator('#slider_new_round_analisis, #toggleView_grafico').first().click({ timeout: 3000, force: true })],
+    [
+      'interruptor por código',
+      () =>
+        page.evaluate(() => {
+          const t = document.querySelector<HTMLInputElement>('#toggleView_grafico');
+          if (!t) return;
+          t.checked = false;
+          t.dispatchEvent(new Event('change', { bubbles: true }));
+          const w = window as unknown as { cambiarAnalisisGrafico?: () => void };
+          w.cambiarAnalisisGrafico?.();
+        }),
+    ],
+  ];
+  for (let vuelta = 0; vuelta < 2; vuelta++) {
+    for (const [nombre, hacer] of intentos) {
+      if (await esPorFecha(page)) return;
+      await ignorar(hacer);
+      await ignorar(() => page.waitForLoadState('networkidle', { timeout: 5000 }));
+      await esperar(page, 2000);
+      if (await esPorFecha(page)) {
+        log(`Gráfico en «Por Fecha» (${nombre}).`);
+        return;
+      }
+    }
   }
 }
 
@@ -558,12 +619,12 @@ async function mesesDelGrafico(page: Page): Promise<number> {
  * queda con la que deja el gráfico en 12 meses. Si ninguna lo logra, guarda un diagnóstico.
  */
 async function elegirAnual(page: Page, carpetaCliente: string): Promise<void> {
-  if ((await mesesDelGrafico(page)) >= 12) return;
+  if (await anualActivo(page)) return;
   // La función de Acont del botón «Anual» (btn_graph_3), varias veces por si tarda.
   for (let i = 0; i < 3; i++) {
     await ignorar(() => page.evaluate('crear_grafico_v2(3)'));
     await esperar(page, 1500 + i * 1000);
-    if ((await mesesDelGrafico(page)) >= 12) return;
+    if (await anualActivo(page)) return;
   }
 
   // Marca los candidatos dentro de la página: primero los del área del gráfico, después el resto.
@@ -606,7 +667,7 @@ async function elegirAnual(page: Page, carpetaCliente: string): Promise<void> {
       (await ignorar(async () => (await c.click({ force: true, timeout: 3000 }), true)));
     if (!ok) continue;
     await esperar(page, 1800);
-    if ((await mesesDelGrafico(page)) >= 12) return;
+    if (await anualActivo(page)) return;
   }
 
   const meses = await mesesDelGrafico(page);
@@ -632,7 +693,7 @@ async function elegirAnual(page: Page, carpetaCliente: string): Promise<void> {
  * Los valores mes a mes del gráfico de facturación, leídos del Chart.js de la
  * página (los mismos números que dibuja Acont). Vacío si no se pueden leer.
  */
-async function leerGraficoMensual(page: Page): Promise<Pick<DatosGrafico, 'meses' | 'series' | 'escala'>> {
+async function leerGraficoMensual(page: Page): Promise<Pick<DatosGrafico, 'meses' | 'series' | 'escala' | 'imagen'>> {
   const datos = await ignorar(() =>
     page.evaluate(() => {
       type Instancia = { canvas?: HTMLCanvasElement; data?: { labels?: unknown[]; datasets?: { label?: string; data?: unknown[] }[] } };
@@ -650,14 +711,60 @@ async function leerGraficoMensual(page: Page): Promise<Pick<DatosGrafico, 'meses
         return Number.isFinite(n) ? n : 0;
       };
       // La escala que dibujó Acont (eje Y): tope y separación de las líneas.
+      // Tamaño fijo, como en pantalla de Acont: con un canvas chico Chart.js saltea
+      // marcas del eje (2.000.000 en vez de 1.000.000) y achica todo.
+      const ch = elegida as unknown as { resize?: (w?: number, h?: number) => void; update?: (m?: string) => void; options?: { animation?: unknown; maintainAspectRatio?: boolean } };
+      if (ch.options) {
+        ch.options.animation = false;
+        ch.options.maintainAspectRatio = false;
+      }
+      try {
+        const cont = elegida.canvas?.parentElement;
+        if (cont) {
+          cont.style.width = '1000px';
+          cont.style.height = '520px';
+        }
+        ch.resize?.(1000, 520);
+        ch.update?.('none');
+      } catch {
+        // Si no se puede, queda el tamaño de la página.
+      }
       const ejes = (elegida as unknown as { scales?: Record<string, { axis?: string; id?: string; max?: number; ticks?: { value?: number }[]; ticksAsNumbers?: number[] }> }).scales ?? {};
       const ejeY = Object.values(ejes).find((e) => e.axis === 'y' || /^y/i.test(e.id ?? ''));
       const marcas = (ejeY?.ticksAsNumbers ?? ejeY?.ticks?.map((t) => Number(t.value)) ?? []).filter(Number.isFinite).sort((a, b) => a - b);
       const escala = ejeY && Number(ejeY.max) > 0 && marcas.length > 1 ? { tope: Number(ejeY.max), paso: marcas[1] - marcas[0] } : undefined;
+      // La imagen del propio gráfico de Acont (idéntica a lo que se ve en la página).
+      let imagen: string | undefined;
+      try {
+        const cv = elegida.canvas;
+        if (cv && cv.width > 0) {
+          // Fondo blanco: el canvas es transparente.
+          const copia = document.createElement('canvas');
+          copia.width = cv.width;
+          copia.height = cv.height;
+          const ctx = copia.getContext('2d')!;
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, copia.width, copia.height);
+          ctx.drawImage(cv, 0, 0);
+          imagen = copia.toDataURL('image/png');
+        }
+      } catch {
+        imagen = undefined;
+      }
       return {
+        imagen,
         escala,
         meses: elegida.data!.labels!.map((l) => (Array.isArray(l) ? l.join(' ') : String(l))),
-        series: elegida.data!.datasets!.map((d) => ({ nombre: d.label ?? '', valores: (d.data ?? []).map(num) })),
+        series: elegida.data!.datasets!.map((d) => {
+          const x = d as { backgroundColor?: unknown; stack?: unknown; hidden?: boolean };
+          const color = Array.isArray(x.backgroundColor) ? x.backgroundColor[0] : x.backgroundColor;
+          return {
+            nombre: d.label ?? '',
+            valores: (d.data ?? []).map(num),
+            color: typeof color === 'string' ? color : undefined,
+            pila: x.stack != null ? String(x.stack) : undefined,
+          };
+        }),
       };
     }),
   );
@@ -667,7 +774,7 @@ async function leerGraficoMensual(page: Page): Promise<Pick<DatosGrafico, 'meses
 interface TextosFicha {
   textoSituacion: string;
   textoGrafico: string;
-  mensual: Pick<DatosGrafico, 'meses' | 'series' | 'escala'>;
+  mensual: Pick<DatosGrafico, 'meses' | 'series' | 'escala' | 'imagen'>;
   textoComposicion: string;
   limites: Record<string, number>;
   barraPublicada: number | null;
@@ -691,7 +798,9 @@ async function armarPaneles(
   } else faltan.push('situación');
 
   const graf: DatosGrafico = { semestres: leerSemestres(t.textoGrafico), ...t.mensual };
-  if (graf.series.length && graf.meses.length) {
+  if (!t.textoGrafico) {
+    // Gráfico descartado (no quedó en Anual + Por Fecha): no hay panel ni captura.
+  } else if (graf.series.length && graf.meses.length) {
     trabajos.push({ archivo: 'grafico', html: htmlGrafico(graf, enc), ruta: temporal('grafico') });
   } else faltan.push('gráfico');
 
@@ -838,16 +947,34 @@ async function procesarCliente(cliente: Cliente, carpetaBase: string, page: Page
   // Siempre el año completo: Acont abre el gráfico en el semestre actual.
   await elegirAnual(page, carpetaCliente);
   // Cambiar de vista puede devolverlo a «Devengada»: se revisa y, si hace falta, se vuelve a «Anual».
-  for (let i = 0; i < 3 && !(await esPorFecha(page)); i++) {
+  for (let i = 0; i < 3 && !(await graficoAnualPorFecha(page)); i++) {
     await asegurarPorFecha(page);
-    if ((await mesesDelGrafico(page)) < 12) await elegirAnual(page, carpetaCliente);
+    if (!(await anualActivo(page))) {
+      await ignorar(() => page.locator('#btn_graph_3').click({ timeout: 3000 }));
+      await esperar(page, 1500);
+      if (!(await anualActivo(page))) await elegirAnual(page, carpetaCliente);
+    }
   }
-  if (!(await esPorFecha(page))) log(`⚠ ${cliente.nombre}: no pude dejar el gráfico en «Por Fecha».`);
+  // Solo vale «Anual» + «Por Fecha»: si no se logró, el reporte sale sin gráfico.
+  const graficoValido = await graficoAnualPorFecha(page);
   const areaGrafico = page.locator('#area_graficos_h');
-  await areaGrafico.waitFor({ state: 'attached' });
-  await areaGrafico.screenshot({ path: ruta('grafico') });
-  const textoGrafico = (await ignorar(() => areaGrafico.innerText())) ?? '';
-  const mensual = await leerGraficoMensual(page);
+  let textoGrafico = '';
+  let mensual: Pick<DatosGrafico, 'meses' | 'series' | 'escala' | 'imagen'> = { meses: [], series: [] };
+  if (graficoValido) {
+    await areaGrafico.waitFor({ state: 'attached' });
+    await areaGrafico.screenshot({ path: ruta('grafico') });
+    textoGrafico = (await ignorar(() => areaGrafico.innerText())) ?? '';
+    await esperar(page, 1000); // que termine la animación de Chart.js antes de copiar la imagen
+    mensual = await leerGraficoMensual(page);
+  } else {
+    await ignorar(() => rm(ruta('grafico'), { force: true }));
+    const porFecha = await esPorFecha(page);
+    const anual = await anualActivo(page);
+    await ignorar(async () => writeFile(join(carpetaCliente, 'grafico_diagnostico.html'), (await page.locator('#area_graficos_h').evaluate((e) => (e.parentElement ?? e).outerHTML)) ?? '', 'utf-8'));
+    const msg = `No pude dejar el gráfico de facturación en «Anual» y «Por Fecha» (${porFecha ? '' : 'quedó en Devengada'}${!porFecha && !anual ? ', ' : ''}${anual ? '' : 'no quedó en Anual'}): el reporte va sin gráfico.`;
+    avisos.push(msg);
+    log(`⚠ ${cliente.nombre}: ${msg}`);
+  }
 
   // CAPTURA 3: DEUDA (si falla, el reporte sale igual con el importe y un aviso)
   const textoDeuda = ((await ignorar(() => page.locator('#card_deuda_debe').innerText())) ?? '').trim();
@@ -882,6 +1009,7 @@ async function procesarCliente(cliente: Cliente, carpetaBase: string, page: Page
       textoMargen,
       deuda,
       conImagenDeuda: existsSync(ruta('deuda')),
+      conImagenGrafico: existsSync(ruta('grafico')),
     },
     cids,
   );
@@ -977,9 +1105,15 @@ export async function cancelarProceso(): Promise<void> {
   await ignorar(() => contextoActual!.close());
 }
 
+/** true mientras «Traer de Acont» usa el Chrome del bot (comparte perfil con los reportes). */
+let traendoClientes = false;
+
 export function iniciarProceso(opts: OpcionesProceso): void {
   if (proceso.estado === 'corriendo') {
     throw new Error('Ya hay un procesamiento en curso.');
+  }
+  if (traendoClientes) {
+    throw new Error('Se están trayendo los clientes de Acont: esperá a que termine.');
   }
   cancelado = false;
 
@@ -1009,9 +1143,7 @@ async function ejecutar(opts: OpcionesProceso) {
       channel: 'chrome',
       headless: false,
       slowMo: 500,
-      // Ventana maximizada y sin viewport fijo: la página usa todo el ancho del monitor
-      args: ['--start-maximized'],
-      viewport: null,
+      ...ventanaBot(),
       // Sin la barra «Un software de prueba automatizado está controlando Chrome»
       ignoreDefaultArgs: ['--enable-automation'],
     });
@@ -1022,7 +1154,7 @@ async function ejecutar(opts: OpcionesProceso) {
 
     try {
       const page = contexto.pages()[0] ?? (await contexto.newPage());
-      await ignorar(() => page.bringToFront());
+      if (process.env['BOT_VISIBLE'] === '1') await ignorar(() => page.bringToFront());
       // Evita cuelgues largos si la plataforma tarda en cargar
       page.setDefaultTimeout(12000);
 
@@ -1032,8 +1164,13 @@ async function ejecutar(opts: OpcionesProceso) {
         if (cancelado) break;
         proceso.actual = cliente.nombre;
         log(`Procesando ${cliente.nombre} (${cliente.cuit})...`);
+        // Cada cliente en una pestaña nueva: así no arrastra el estado del gráfico
+        // (Por Fecha / Devengada, semestre) ni elementos de la ficha anterior.
+        const pagCliente = await contexto.newPage();
+        pagCliente.setDefaultTimeout(12000);
+        if (process.env['BOT_VISIBLE'] === '1') await ignorar(() => pagCliente.bringToFront());
         try {
-          const r = await procesarCliente(cliente, carpeta, page);
+          const r = await procesarCliente(cliente, carpeta, pagCliente);
           proceso.resultados.push(r);
           log(r.avisos ? `✔ Reporte listo para ${cliente.nombre} (con avisos)` : `✔ Reporte listo para ${cliente.nombre}`);
         } catch (e) {
@@ -1041,7 +1178,8 @@ async function ejecutar(opts: OpcionesProceso) {
           const msg = (e as Error).message;
           proceso.resultados.push({ cuit: cliente.cuit, nombre: cliente.nombre, ok: false, error: msg });
           log(`✖ Error con ${cliente.nombre}: ${msg}`);
-          await ignorar(() => page.goto('about:blank'));
+        } finally {
+          await ignorar(() => pagCliente.close());
         }
         proceso.procesados++;
         await persistir();
@@ -1137,12 +1275,21 @@ async function leerTarjetasClientes(page: Page): Promise<ClienteDeAcont[]> {
  */
 export async function traerClientesAcont(cuitEstudio: string, password: string): Promise<ClienteDeAcont[]> {
   if (proceso.estado === 'corriendo') throw new Error('Hay un reporte en curso: esperá a que termine.');
+  if (traendoClientes) throw new Error('Ya se están trayendo los clientes de Acont.');
+  traendoClientes = true;
+  try {
+    return await traerClientesAcontSinBloqueo(cuitEstudio, password);
+  } finally {
+    traendoClientes = false;
+  }
+}
+
+async function traerClientesAcontSinBloqueo(cuitEstudio: string, password: string): Promise<ClienteDeAcont[]> {
   const registrar = (m: string) => console.log(`[clientes Acont] ${m}`);
   const contexto = await chromium.launchPersistentContext(CARPETA_PERFIL_BOT, {
     channel: 'chrome',
     headless: false,
-    args: ['--start-maximized'],
-    viewport: null,
+    ...ventanaBot(),
     ignoreDefaultArgs: ['--enable-automation'],
   });
   await contexto.addInitScript('globalThis.__name = globalThis.__name || ((fn) => fn);');

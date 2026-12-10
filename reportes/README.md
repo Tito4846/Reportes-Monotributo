@@ -54,6 +54,31 @@ npm run build    # compila el frontend
 npm start        # el backend sirve la API y la app en http://localhost:4000
 ```
 
+## Instalador de Windows
+
+```bash
+npm run instalador
+```
+
+Genera `instalador/salida/Instalar-Reportes-Monotributo-<versión>.exe` (Inno
+Setup 6 o 7 instalado). La versión se cambia en `instalador/version.json`.
+
+- Se instala por usuario, sin permisos de administrador, en
+  `%LOCALAPPDATA%\Programs\Reportes Monotributo`, con Node incluido.
+- «Reportes Monotributo» levanta el servidor en `http://localhost:4123` (solo
+  esta PC) y abre la app en una ventana de Chrome. El servidor sigue en
+  segundo plano; al volver a abrir la app se reutiliza.
+- Los datos van a `%LOCALAPPDATA%\Reportes Monotributo\data` y se conservan
+  al actualizar o desinstalar. El registro del servidor está en `registro.log`.
+- Cada `npm run instalador` sube la versión (se ve arriba a la derecha).
+- **Actualizaciones:** la app instalada revisa la última release de GitHub
+  (`Tito4846/Reportes-Monotributo`). Si es más nueva, muestra «Actualizar a vX»:
+  baja el instalador, lo corre en silencio y se recarga sola.
+- **Publicar una versión:** `npm run publicar -- "Qué cambió"`. Si la última
+  versión armada no está en GitHub, sube esa; si ya está, arma una nueva y la
+  sube (`--nueva` fuerza armar una). Necesita GitHub CLI con sesión:
+  `gh auth login`, una sola vez.
+
 ## Otros comandos
 
 - `npm test`: tests del backend y del frontend.

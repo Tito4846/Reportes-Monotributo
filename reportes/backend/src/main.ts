@@ -1,7 +1,7 @@
 import express from 'express';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { CARPETA_FRONTEND, PUERTO } from './config';
+import { CARPETA_FRONTEND, HOST, PUERTO } from './config';
 import { api } from './rutas/api';
 import { completarCategorias } from './datos/clientes.store';
 
@@ -23,9 +23,11 @@ if (existsSync(join(CARPETA_FRONTEND, 'index.html'))) {
   app.use((_req, res) => res.sendFile(join(CARPETA_FRONTEND, 'index.html')));
 }
 
-app.listen(PUERTO, (error) => {
+const alEscuchar = (error?: Error) => {
   if (error) throw error;
   console.log(`API de Reportes Monotributo en http://localhost:${PUERTO}`);
   // Los clientes procesados antes de que se guardara la categoría la toman de su último reporte.
   completarCategorias().catch((e) => console.error('No se pudo completar la categoría de los clientes:', e));
-});
+};
+if (HOST) app.listen(PUERTO, HOST, alEscuchar);
+else app.listen(PUERTO, alEscuchar);
