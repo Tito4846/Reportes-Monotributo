@@ -20,7 +20,7 @@ import { leerDeuda, leerSemestres, leerSituacion, montoANumero, type DatosGrafic
 import { htmlDeuda, htmlGrafico, htmlSituacion, renderizarPaneles } from './paneles';
 import { armarEml, armarHtml, mesEspanol, nuevosCids, type ImagenInline } from '../mail/correo';
 import { cerrarChromeGmail, ventanaDeLoginAbierta } from '../mail/gmail-chrome';
-import { crearBorradorCliente, motivoSinBorradores } from '../mail/gmail-borradores';
+import { borradorConPreparacion, motivoSinBorradores, prepararBorradores, resumirBorradores, type PreparacionBorradores } from '../mail/gmail-borradores';
 import type { ArchivoReporte, Cliente, Proceso, ResultadoCliente } from '@shared/models';
 
 /**
@@ -1140,13 +1140,15 @@ export async function cancelarProceso(): Promise<void> {
 let traendoClientes = false;
 
 /** Crea el borrador del cliente; si falla, lo deja anotado y sigue con el siguiente. */
-async function borradorDe(r: ResultadoCliente): Promise<void> {
+let prepBorradores: PreparacionBorradores | null = null;
+
+async function borradorDe(r: ResultadoCliente, prep: PreparacionBorradores): Promise<void> {
   try {
-    r.borrador = await crearBorradorCliente(proceso, r.cuit);
+    r.borrador = await borradorConPreparacion(proceso, r.cuit, prep);
     log(`✉ Borrador de ${r.nombre} en ${r.borrador.casilla}${r.borrador.prueba ? ' (modo prueba)' : ''} · id ${r.borrador.id}`);
   } catch (e) {
     const msg = (e as Error).message;
-    r.borrador = { id: '', casilla: gmailUsuario(), cuando: new Date().toISOString(), error: msg };
+    r.borrador = { id: '', casilla: prep.config.operador, cuando: new Date().toISOString(), error: msg };
     log(`✖ No se pudo crear el borrador de ${r.nombre}: ${msg}`);
   }
 }
@@ -1170,6 +1172,7 @@ export function iniciarProceso(opts: OpcionesProceso): void {
     resultados: [],
     inicio: new Date().toISOString(),
     fin: null,
+    borradores: undefined,
   } satisfies Proceso);
 
   void ejecutar(opts);
@@ -1207,8 +1210,20 @@ async function ejecutar(opts: OpcionesProceso) {
       await iniciarSesion(page, opts.cuitEstudio, opts.password);
 
       // Borradores de Gmail: si la casilla elegida está conectada, cada reporte queda en «Borradores».
+      prepBorradores = null;
       const sinBorradores = await motivoSinBorradores().catch((e: Error) => e.message);
-      log(sinBorradores ? `Gmail: los borradores no se crean solos (${sinBorradores}); se pueden subir después desde Ejecuciones.` : `Gmail: cada reporte queda en Borradores de ${gmailUsuario()}.`);
+      if (sinBorradores) {
+        log(`Gmail: los borradores no se crean solos (${sinBorradores}); se pueden subir después desde Ejecuciones.`);
+      } else {
+        try {
+          prepBorradores = await prepararBorradores();
+          const c = prepBorradores.config;
+          log(`Gmail: conectado a ${c.operador}; cada reporte queda en sus Borradores, De ${c.remitente}${prepBorradores.prueba ? ' (modo prueba: Para tu casilla)' : ''}.`);
+          if (c.aviso) log(`⚠ ${c.aviso}`);
+        } catch (e) {
+          log(`Gmail: los borradores no se crean solos (${(e as Error).message}).`);
+        }
+      }
 
       for (const cliente of opts.clientes) {
         if (cancelado) break;
@@ -1223,7 +1238,7 @@ async function ejecutar(opts: OpcionesProceso) {
           const r = await procesarCliente(cliente, carpeta, pagCliente);
           proceso.resultados.push(r);
           log(r.avisos ? `✔ Reporte listo para ${cliente.nombre} (con avisos)` : `✔ Reporte listo para ${cliente.nombre}`);
-          if (!sinBorradores) await borradorDe(r);
+          if (prepBorradores) await borradorDe(r, prepBorradores);
         } catch (e) {
           if (cancelado) break;
           const msg = (e as Error).message;
@@ -1237,6 +1252,11 @@ async function ejecutar(opts: OpcionesProceso) {
       }
     } finally {
       await ignorar(() => contexto.close());
+    }
+
+    if (prepBorradores) {
+      const b = (proceso.borradores = resumirBorradores(prepBorradores, proceso.resultados));
+      log(`Gmail: ${b.creados.length} borrador(es) en ${b.cuenta} (De ${b.grupoActivo ? 'el grupo' : 'la casilla del operador'})${b.errores.length ? `, ${b.errores.length} con error` : ''}.`);
     }
 
     const ok = proceso.resultados.filter((r) => r.ok).length;

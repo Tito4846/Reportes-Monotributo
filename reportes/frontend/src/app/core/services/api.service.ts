@@ -10,6 +10,7 @@ import type {
   ResultadoImportacion,
   ResumenEjecucion,
   ResultadoCorreosAcont,
+  ResumenBorradores,
   SolicitudProceso,
 } from '@shared/models';
 
@@ -124,6 +125,11 @@ export class ApiService {
 
   guardarModoPruebaGmail(activo: boolean) {
     return this.http.put<{ activo: boolean }>('/api/gmail/prueba', { activo });
+  }
+
+  /** Lote: crea los borradores de esos clientes y devuelve el resumen (casilla, «De», draft_id, errores). */
+  borradoresGmail(id: string, cuits: string[]) {
+    return this.http.post<ResumenBorradores>(`/api/ejecuciones/${encodeURIComponent(id)}/borradores`, { cuits });
   }
 
   /** Crea el borrador del cliente en Gmail (Gmail API, drafts.create). Devuelve el draft_id. */

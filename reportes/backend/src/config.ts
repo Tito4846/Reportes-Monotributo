@@ -32,6 +32,9 @@ export const EMAIL_ESTUDIO = process.env['EMAIL_ESTUDIO'] || 'julian.sidders@est
 /** A quién va el reporte de un cliente que no tiene mail propio. */
 export const EMAIL_SIN_MAIL = process.env['EMAIL_SIN_MAIL'] || 'monotributistas@estudiopiccinini.com.ar';
 export const EMAIL_CC = process.env['EMAIL_CC'] || 'monotributistas@estudiopiccinini.com.ar';
+/** Nombres que se muestran en «De» (alias del grupo) y en «Cc» del borrador. */
+export const NOMBRE_REMITENTE_GRUPO = process.env['NOMBRE_REMITENTE'] || 'Monotributo - Piccinini & Asociados SA';
+export const NOMBRE_CC = process.env['NOMBRE_CC'] || 'Monotributistas - Piccinini y Asociados SA';
 /**
  * Remitente («De») que el bot elige en el borrador de Gmail. Tiene que estar
  * configurado en la cuenta como «Enviar como». Vacío (REMITENTE_GMAIL=) = el de la cuenta.

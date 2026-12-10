@@ -152,9 +152,13 @@ export async function emlParaBorrador(
     if (existsSync(img)) imagenes.push({ ruta: img, cid, contenido: await readFile(img) });
   }
   const para = extra.para || datos.para;
-  // Cc: la de siempre del estudio (salvo que ya sea el destinatario), sin repetir.
-  const copias = [...new Set([datos.cc, extra.cc].flatMap((c) => (c ?? '').split(',')).map((c) => c.trim().toLowerCase()).filter(Boolean))];
-  const cc = copias.filter((c) => c !== para.trim().toLowerCase()).join(', ');
+  // Cc: la de siempre del estudio (salvo que ya sea el destinatario), sin repetir direcciones.
+  const direccion = (c: string) => (/<([^>]+)>/.exec(c)?.[1] ?? c).trim().toLowerCase();
+  const vistas = new Set([direccion(para)]);
+  const cc = [extra.cc, ...(datos.cc ?? '').split(',')]
+    .map((c) => (c ?? '').trim())
+    .filter((c) => c && !vistas.has(direccion(c)) && vistas.add(direccion(c)))
+    .join(', ');
   return armarEml({ de: remitente, para, cc, asunto: datos.asunto, html: conFirma, imagenes });
 }
 

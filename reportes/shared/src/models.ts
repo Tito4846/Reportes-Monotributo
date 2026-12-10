@@ -62,6 +62,10 @@ export interface BorradorGmail {
   url?: string;
   /** Modo prueba: «Para» fue la casilla del operador, no el cliente. */
   prueba?: boolean;
+  /** «De» del borrador. */
+  remitente?: string;
+  /** true: salió De el alias del grupo; false: fallback a la casilla del operador. */
+  grupoActivo?: boolean;
   cuando: string;
   /** Si no se pudo crear, por qué. */
   error?: string;
@@ -80,6 +84,23 @@ export interface Proceso {
   resultados: ResultadoCliente[];
   inicio: string | null;
   fin: string | null;
+  /** Resumen de los borradores de Gmail creados para esta ejecución. */
+  borradores?: ResumenBorradores;
+}
+
+/** Resumen de un lote de borradores de Gmail. */
+export interface ResumenBorradores {
+  /** Casilla autenticada donde quedaron los borradores. */
+  cuenta: string;
+  /** «De» usado. */
+  remitente: string;
+  /** true: alias del grupo activo; false: fallback a la casilla del operador. */
+  grupoActivo: boolean;
+  prueba: boolean;
+  /** Advertencia (p. ej. falta el alias del grupo en «Enviar como»). */
+  aviso?: string;
+  creados: { cuit: string; nombre: string; draftId: string }[];
+  errores: { cuit: string; nombre: string; error: string }[];
 }
 
 export interface SolicitudProceso {

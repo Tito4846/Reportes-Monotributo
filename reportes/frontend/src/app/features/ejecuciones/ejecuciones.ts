@@ -365,6 +365,9 @@ export class Ejecuciones {
       const b = await firstValueFrom(this.api.borradorGmail(p.id!, r.cuit));
       r.borrador = b;
       this.avisos.mostrar('ok', `Borrador de ${r.nombre} guardado en ${b.casilla}${b.prueba ? ' (modo prueba)' : ''}.`);
+      if (b.grupoActivo === false) {
+        this.avisos.mostrar('alerta', `Salió De ${b.remitente}: monotributistas@ no está en «Enviar como» de ${b.casilla} (Gmail › Configuración › Cuentas e importación › Enviar mensaje como).`);
+      }
       this.marcarSubido(p, r);
     } catch (e) {
       this.avisos.error(e);
@@ -387,32 +390,34 @@ export class Ejecuciones {
     const lista = this.pendientesDeSubir(p);
     if (!lista.length || this.subiendoTodos() || this.subiendo()) return;
     this.subiendoTodos.set({ hechos: 0, total: lista.length });
-    const fallidos: string[] = [];
     try {
-      for (const [i, r] of lista.entries()) {
-        this.subiendo.set(r.cuit);
-        try {
-          r.borrador = await firstValueFrom(this.api.borradorGmail(p.id!, r.cuit));
+      // Un solo pedido: el servidor revisa la casilla y el alias una vez y crea todos.
+      const res = await firstValueFrom(this.api.borradoresGmail(p.id!, lista.map((r) => r.cuit)));
+      p.borradores = res;
+      const porCuit = new Map(res.creados.map((c) => [c.cuit, c.draftId]));
+      const errores = new Map(res.errores.map((e) => [e.cuit, e.error]));
+      for (const r of lista) {
+        const id = porCuit.get(r.cuit);
+        if (id) {
+          r.borrador = { id, casilla: res.cuenta, prueba: res.prueba, remitente: res.remitente, grupoActivo: res.grupoActivo, cuando: new Date().toISOString() };
           this.marcarSubido(p, r);
-        } catch (e) {
-          fallidos.push(r.nombre);
-          // Sin sesión de Gmail o con un reporte en curso no tiene sentido seguir.
-          if (/no est[áa] conectada|configurar gmail|venci[óo]|eleg[íi] la casilla|credenciales|casilla elegida|tiene que ser/i.test(mensajeDeError(e))) {
-            this.avisos.error(e);
-            fallidos.push(...lista.slice(i + 1).map((x) => x.nombre));
-            break;
-          }
+        } else if (errores.has(r.cuit)) {
+          r.borrador = { id: '', casilla: res.cuenta, cuando: new Date().toISOString(), error: errores.get(r.cuit) };
         }
-        this.subiendoTodos.set({ hechos: i + 1, total: lista.length });
       }
+      if (res.creados.length) {
+        this.avisos.mostrar('ok', `${res.creados.length} ${res.creados.length === 1 ? 'borrador guardado' : 'borradores guardados'} en ${res.cuenta}${res.prueba ? ' (modo prueba)' : ''}.`);
+      }
+      if (res.aviso) this.avisos.mostrar('alerta', res.aviso);
+      if (res.errores.length) {
+        this.avisos.mostrar('error', res.errores.map((e) => `${e.nombre}: ${e.error}`));
+      }
+    } catch (e) {
+      this.avisos.error(e);
+      void this.refrescarGmail();
     } finally {
-      this.subiendo.set(null);
       this.subiendoTodos.set(null);
-      if (fallidos.length) void this.refrescarGmail();
     }
-    const subidos = lista.length - fallidos.length;
-    if (subidos) this.avisos.mostrar('ok', `${subidos} ${subidos === 1 ? 'borrador guardado' : 'borradores guardados'} en Gmail.`);
-    if (fallidos.length) this.avisos.mostrar('error', [`No se subieron: ${fallidos.join(', ')}.`, 'Probá con «Subir a Gmail» en cada uno.']);
   }
 
   protected readonly cancelando = signal(false);

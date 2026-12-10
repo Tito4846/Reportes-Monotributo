@@ -1,7 +1,7 @@
 import express, { type Request, type Response } from 'express';
 import { CARPETA_SALIDA_DEFAULT } from '../config';
 import { gmailUsuario, guardarGmail, guardarModoPrueba, modoPrueba } from '../datos/ajustes';
-import { crearBorradorCliente } from '../mail/gmail-borradores';
+import { crearBorradorCliente, crearBorradoresLote } from '../mail/gmail-borradores';
 import { chromeInstalado } from '../sistema';
 import { buscarActualizacion, instalarActualizacion } from '../actualizacion';
 import { aplicarCorreosAcont, eliminarCliente, guardarCliente, importarClientes, leerClientes } from '../datos/clientes.store';
@@ -264,6 +264,25 @@ api.post('/gmail/desconectar', manejar(async (req, res) => { await desconectarGm
 /** Modo prueba: los borradores van «Para» la casilla del operador. */
 api.get('/gmail/prueba', (_req, res) => { res.json({ activo: modoPrueba() }); });
 api.put('/gmail/prueba', manejar(async (req, res) => { guardarModoPrueba(req.body?.activo === true); return res.json({ activo: modoPrueba() }); }));
+
+/**
+ * Lote: crea los borradores de los clientes indicados (body.cuits; si no, todos
+ * los que tienen reporte). Devuelve el resumen: casilla, «De», draft_id y errores.
+ */
+api.post(
+  '/ejecuciones/:id/borradores',
+  manejar(async (req, res) => {
+    const p = await buscarEjecucion(String(req.params['id']));
+    if (!p) return res.status(404).json({ error: 'Esa ejecución no existe.' });
+    if (estadoProceso().id === p.id && estadoProceso().estado === 'corriendo') throw new Error('El reporte sigue corriendo: esperá a que termine.');
+    const pedidos: unknown = req.body?.cuits;
+    const cuits = Array.isArray(pedidos) ? pedidos.map(String) : p.resultados.filter((r) => r.ok).map((r) => r.cuit);
+    const resumen = await crearBorradoresLote(p, cuits);
+    p.borradores = resumen;
+    await guardarEjecucion(p);
+    return res.json(resumen);
+  }),
+);
 
 /** Guarda el mail del cliente como borrador en la casilla elegida (API de Gmail, sin abrir nada). */
 api.post(

@@ -164,11 +164,11 @@
           @let pendientes = pendientesDeSubir(p).length;
           @if (subiendoTodos(); as st) {
             <button type="button" class="btn btn-primario btn-sm" disabled>
-              <span class="girador"></span> Subiendo {{ st.hechos + 1 > st.total ? st.total : st.hechos + 1 }} de {{ st.total }}…
+              <span class="girador"></span> Creando {{ st.total }} borradores…
             </button>
           } @else if (pendientes > 1 && p.estado !== 'corriendo') {
             <button type="button" class="btn btn-primario btn-sm" (click)="subirTodos(p)" [disabled]="!!subiendo()"
-              title="Sube uno tras otro todos los que faltan a Borradores de Gmail">
+              title="Crea en Borradores de Gmail todos los que faltan">
               <app-icono nombre="enviar" [tam]="15" /> Subir todos a Borradores ({{ pendientes }})
             </button>
           }

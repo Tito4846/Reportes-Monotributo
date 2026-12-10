@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { DATA_DIR, PUERTO } from '../config';
+import { DATA_DIR, NOMBRE_REMITENTE_GRUPO, PUERTO, REMITENTE_GMAIL } from '../config';
 
 /**
  * Borradores en Gmail con la API oficial (users.drafts.create): el mail del
@@ -24,9 +24,19 @@ const RUTA_TOKEN_VIEJO = join(DATA_DIR, 'gmail-token.json');
 const ALCANCES = [
   // Crear borradores (nunca se usa messages.send).
   'https://www.googleapis.com/auth/gmail.compose',
-  // Leer el perfil (qué casilla quedó autenticada) y la firma («Enviar como»).
+  // Leer el perfil (qué casilla quedó autenticada).
   'https://www.googleapis.com/auth/gmail.readonly',
+  // Alias «Enviar como» y sus firmas.
+  'https://www.googleapis.com/auth/gmail.settings.basic',
 ];
+
+/** Los alcances que le faltan a un permiso ('' = no se sabe: se toma como completo). */
+function alcancesFaltantes(otorgados: string | undefined): string[] {
+  if (!otorgados) return [];
+  const tiene = new Set(otorgados.split(/\s+/));
+  return ALCANCES.filter((a) => !tiene.has(a));
+}
+const nombreAlcance = (a: string) => a.replace('https://www.googleapis.com/auth/', '');
 export const REDIRECT_GMAIL = process.env['GMAIL_REDIRECT'] || `http://localhost:${PUERTO}/api/gmail/callback`;
 
 interface Credenciales {
@@ -37,6 +47,8 @@ interface Token {
   refresh_token: string;
   access_token?: string;
   vence?: number;
+  /** Alcances otorgados (los devuelve Google al renovar). */
+  alcances?: string;
 }
 type Tokens = Record<string, Token>;
 
@@ -79,7 +91,7 @@ export async function estadoGmail(): Promise<EstadoGmailApi> {
   const todas = new Set(cuentas);
   for (const c of cuentas) {
     const lista = await direccionesGuardadas(c).catch((): DireccionEnviarComo[] => []);
-    for (const d of lista) if (!d.verificationStatus || d.verificationStatus === 'accepted') todas.add(normal(d.sendAsEmail));
+    for (const d of lista) if (aceptada(d)) todas.add(normal(d.sendAsEmail));
   }
   return { configurado: !!(await credenciales()), cuentas, direcciones: [...todas].sort() };
 }
@@ -109,7 +121,7 @@ export async function urlConexionGmail(cuenta?: string): Promise<string> {
   return `https://accounts.google.com/o/oauth2/v2/auth?${q}`;
 }
 
-async function pedirToken(cuerpo: Record<string, string>): Promise<{ access_token: string; expires_in: number; refresh_token?: string; id_token?: string }> {
+async function pedirToken(cuerpo: Record<string, string>): Promise<{ access_token: string; expires_in: number; refresh_token?: string; scope?: string }> {
   const r = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -146,6 +158,10 @@ export async function completarConexionGmail(codigo: string, esperada?: string):
     redirect_uri: REDIRECT_GMAIL,
     grant_type: 'authorization_code',
   });
+  const faltan = alcancesFaltantes(j.scope);
+  if (faltan.length) {
+    throw new Error(`En Google no se tildaron todos los permisos (falta ${faltan.map(nombreAlcance).join(', ')}). Tocá «Conectar» de nuevo y dejá todo tildado.`);
+  }
   const cuenta = await casillaDelAcceso(j.access_token);
   if (!cuenta) throw new Error('Google no dijo qué casilla se conectó: volvé a intentar.');
   if (esperada && cuenta !== normal(esperada)) {
@@ -154,7 +170,7 @@ export async function completarConexionGmail(codigo: string, esperada?: string):
   const tokens = await leerTokens();
   const refresh = j.refresh_token ?? tokens[cuenta]?.refresh_token;
   if (!refresh) throw new Error('Google no devolvió el permiso permanente: volvé a conectar.');
-  tokens[cuenta] = { refresh_token: refresh, access_token: j.access_token, vence: Date.now() + j.expires_in * 1000 };
+  tokens[cuenta] = { refresh_token: refresh, access_token: j.access_token, vence: Date.now() + j.expires_in * 1000, alcances: j.scope ?? ALCANCES.join(' ') };
   await guardarTokens(tokens);
   return cuenta;
 }
@@ -187,7 +203,8 @@ async function accesoVigente(cuenta: string): Promise<string> {
   const tokens = await leerTokens();
   const t = tokens[clave];
   if (!t?.refresh_token) throw new Error(`La casilla ${clave} no está conectada: tocá «Conectar» y dale permiso.`);
-  if (t.access_token && t.vence && t.vence - 60_000 > Date.now()) return t.access_token;
+  // Un permiso sin alcances anotados (anterior a esta versión) se renueva para comprobarlos.
+  if (t.access_token && t.vence && t.vence - 60_000 > Date.now() && t.alcances) return t.access_token;
   const c = await credenciales();
   if (!c) throw new Error('Falta configurar Gmail: cargá el archivo de credenciales de Google.');
   const j = await pedirToken({
@@ -195,10 +212,19 @@ async function accesoVigente(cuenta: string): Promise<string> {
     client_id: c.clientId,
     client_secret: c.clientSecret,
     grant_type: 'refresh_token',
-  }).catch((e: Error) => {
-    throw new Error(/invalid_grant|expired|revoked/i.test(e.message) ? `El permiso de ${clave} venció: volvé a tocar «Conectar».` : e.message);
+  }).catch(async (e: Error) => {
+    if (!/invalid_grant|expired|revoked/i.test(e.message)) throw e;
+    // Vencido o revocado y sin poder renovarse: se borra para volver a pedir el permiso.
+    await desconectarGmail(clave);
+    throw new Error(`El permiso de ${clave} venció: volvé a tocar «Conectar».`);
   });
-  tokens[clave] = { ...t, access_token: j.access_token, vence: Date.now() + j.expires_in * 1000 };
+  // Permiso viejo con menos accesos de los que hoy usa la app: se borra para pedirlo de nuevo.
+  const faltan = alcancesFaltantes(j.scope);
+  if (faltan.length) {
+    await desconectarGmail(clave);
+    throw new Error(`El permiso de ${clave} no tiene todos los accesos (falta ${faltan.map(nombreAlcance).join(', ')}): volvé a tocar «Conectar».`);
+  }
+  tokens[clave] = { ...t, access_token: j.access_token, vence: Date.now() + j.expires_in * 1000, alcances: j.scope ?? t.alcances ?? ALCANCES.join(' ') };
   await guardarTokens(tokens);
   return j.access_token;
 }
@@ -224,16 +250,6 @@ export async function direccionesDe(cuenta: string): Promise<DireccionEnviarComo
   return j.sendAs ?? [];
 }
 
-/** Dónde y cómo se arma el borrador para la dirección elegida. */
-export interface DestinoBorrador {
-  /** Casilla conectada donde queda el borrador. */
-  casilla: string;
-  /** «De»: '' (Gmail pone la casilla del operador) o el alias «Enviar como» elegido. */
-  remitente: string;
-  /** Firma de esa dirección (HTML) o ''. */
-  firma: string;
-}
-
 // Las direcciones «Enviar como» no cambian seguido: se guardan unos minutos por casilla.
 const direcciones = new Map<string, { cuando: number; lista: DireccionEnviarComo[] }>();
 
@@ -245,32 +261,74 @@ async function direccionesGuardadas(casilla: string) {
   return lista;
 }
 
-const conNombre = (nombre: string | undefined, mail: string) =>
-  nombre?.trim() ? `"${nombre.trim().replace(/"/g, '')}" <${mail}>` : mail;
-
 /**
- * Para la dirección elegida en la app:
- * 1. si esa casilla está conectada, el borrador queda en ella, con su firma;
- * 2. si no, pero alguna casilla conectada la tiene en «Enviar como» (un alias o
- *    grupo), el borrador queda en esa casilla con remitente, nombre y firma de
- *    la dirección elegida.
+ * La casilla conectada donde quedan los borradores para la dirección elegida
+ * en la app: esa misma si está conectada, o una conectada que la tenga como
+ * «Enviar como».
  */
-export async function destinoDelBorrador(direccion: string): Promise<DestinoBorrador> {
+export async function casillaParaBorradores(direccion: string): Promise<string> {
   const elegida = normal(direccion);
   const conectadas = Object.keys(await leerTokens());
-  const orden = conectadas.includes(elegida) ? [elegida] : conectadas;
-  for (const casilla of orden) {
+  if (conectadas.includes(elegida)) return elegida;
+  for (const casilla of conectadas) {
     const lista = await direccionesGuardadas(casilla).catch((): DireccionEnviarComo[] => []);
-    const propia = lista.find((d) => normal(d.sendAsEmail) === elegida && (!d.verificationStatus || d.verificationStatus === 'accepted'));
-    if (propia || casilla === elegida) {
-      // «De» no se fuerza: Gmail pone la casilla del operador. Solo un alias («Enviar como») lo necesita.
-      const remitente = casilla === elegida ? '' : conNombre(propia?.displayName, elegida);
-      return { casilla, remitente, firma: propia?.signature?.trim() ?? '' };
-    }
+    if (lista.some((d) => normal(d.sendAsEmail) === elegida && aceptada(d))) return casilla;
   }
   throw new Error(
     `La casilla ${elegida} no está conectada: tocá «Conectar» y dale permiso (o agregala como «Enviar como» en una casilla conectada).`,
   );
+}
+
+const aceptada = (d: DireccionEnviarComo) => !d.verificationStatus || d.verificationStatus === 'accepted';
+
+/** Resultado del diagnóstico de la casilla antes de crear borradores. */
+export interface ConfiguracionGmail {
+  /** Casilla autenticada (users.getProfile). */
+  operador: string;
+  /** Encabezado «De» del borrador. */
+  remitente: string;
+  /** true: «De» es el alias del grupo (caso A); false: fallback a la casilla del operador (caso B). */
+  grupoActivo: boolean;
+  /** Firma HTML que va al final del mail ('' si no hay). */
+  firma: string;
+  /** Advertencia para el registro y la pantalla (caso B). */
+  aviso?: string;
+}
+
+/**
+ * Diagnóstico previo (verificar_configuracion_gmail):
+ * 1. users.getProfile → la casilla del operador autenticado.
+ * 2. settings.sendAs.list → todos los alias y sus firmas.
+ * 3. Caso A: el grupo (monotributistas@) está como «Enviar como» y aceptado →
+ *    «De: Monotributo - Piccinini & Asociados SA <monotributistas@…>».
+ *    Caso B: no está → aviso y «De» = la casilla del operador (el borrador se crea igual).
+ * 4. Firma: la del alias del grupo; si está vacía, la de la casilla del operador.
+ */
+export async function verificarConfiguracionGmail(casilla: string, grupo = REMITENTE_GMAIL): Promise<ConfiguracionGmail> {
+  const acceso = await accesoVigente(casilla);
+  const operador = await casillaDelAcceso(acceso);
+  if (operador !== normal(casilla)) await verificarCasilla(casilla, acceso); // borra el permiso y avisa
+  verificadas.add(operador);
+  direcciones.delete(operador);
+  const lista = await direccionesGuardadas(operador);
+  const propia = lista.find((d) => normal(d.sendAsEmail) === operador) ?? lista.find((d) => d.isPrimary);
+  const firmaOperador = propia?.signature?.trim() ?? '';
+
+  const alias = grupo ? lista.find((d) => normal(d.sendAsEmail) === normal(grupo)) : undefined;
+  if (alias && aceptada(alias)) {
+    return {
+      operador,
+      remitente: `"${NOMBRE_REMITENTE_GRUPO.replace(/"/g, '')}" <${normal(grupo)}>`,
+      grupoActivo: true,
+      firma: alias.signature?.trim() || firmaOperador,
+    };
+  }
+  const aviso = !grupo
+    ? undefined
+    : alias
+      ? `${grupo} está en «Enviar como» de ${operador} pero sin verificar (${alias.verificationStatus}): los borradores salen De ${operador} hasta que se confirme.`
+      : `${grupo} no está en «Enviar como» de ${operador}. Agregalo en Gmail › Configuración › Cuentas e importación › Enviar mensaje como. Mientras tanto los borradores salen De ${operador}.`;
+  return { operador, remitente: propia?.displayName?.trim() ? `"${propia.displayName.trim().replace(/"/g, '')}" <${operador}>` : operador, grupoActivo: false, firma: firmaOperador, aviso };
 }
 
 /** Casillas ya verificadas en esta sesión del servidor (no se pregunta en cada borrador). */
@@ -296,7 +354,7 @@ async function verificarCasilla(cuenta: string, acceso: string): Promise<void> {
 export async function crearBorrador(eml: string, cuenta: string): Promise<{ id: string; url: string }> {
   const acceso = await accesoVigente(cuenta);
   await verificarCasilla(cuenta, acceso);
-  // X-Unsent es para Outlook. Sin «From», Gmail pone la casilla; con él, el «Enviar como» elegido.
+  // X-Unsent es para Outlook. «From»: el alias del grupo (caso A) o la casilla del operador (caso B).
   const limpio = eml.replace(/^X-Unsent: 1\r\n/m, '');
   const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/drafts', {
     method: 'POST',
