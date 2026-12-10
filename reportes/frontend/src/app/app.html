@@ -1,0 +1,67 @@
+<header class="barra">
+  <div class="barra-interior">
+    <a class="marca" routerLink="/nuevo" aria-label="Reportes Monotributo, ir al inicio">
+      <span class="marca-logo"><app-icono nombre="grafico" [tam]="19" [trazo]="2.4" /></span>
+      <span class="marca-texto">
+        <strong>Reportes</strong>
+        <small>Monotributo</small>
+      </span>
+    </a>
+
+    <nav class="nav" aria-label="Secciones">
+      <a class="nav-item" routerLink="/nuevo" routerLinkActive="activo" ariaCurrentWhenActive="page">
+        Nuevo reporte
+      </a>
+      <a class="nav-item" routerLink="/ejecuciones" routerLinkActive="activo" ariaCurrentWhenActive="page">
+        Ejecuciones
+        @if (proc.corriendo()) {
+          <span class="nav-cuenta nav-cuenta-vivo" title="Hay un reporte en curso"><span class="punto latido"></span>En curso</span>
+        } @else if (proc.ejecuciones().length) {
+          <span class="nav-cuenta">{{ proc.ejecuciones().length }}</span>
+        }
+      </a>
+      <a class="nav-item" routerLink="/clientes" routerLinkActive="activo" ariaCurrentWhenActive="page">
+        Clientes
+        @if (clientes.lista().length) {
+          <span class="nav-cuenta">{{ clientes.lista().length }}</span>
+        }
+      </a>
+    </nav>
+
+    <div class="barra-derecha">
+      @if (proc.corriendo()) {
+        <a class="barra-progreso" [routerLink]="['/ejecuciones', proc.proceso()?.id]" title="Ver el avance">
+          <span class="girador" aria-hidden="true"></span>
+          <span><strong>Generando</strong> · {{ proc.proceso()?.procesados }} de {{ proc.proceso()?.total }}</span>
+          <span class="progreso progreso-mini progreso-vivo block"><span class="progreso-relleno block" [style.width.%]="avance()"></span></span>
+        </a>
+      }
+    </div>
+  </div>
+</header>
+
+<main class="pagina">
+  @if (proc.sistema(); as s) {
+    @if (!s.chrome) {
+      <div class="alerta alerta-error" role="alert">
+        <div><strong>Falta Google Chrome.</strong> El bot lo necesita para entrar a Acont: instalalo y recargá la página.</div>
+      </div>
+    }
+  }
+  <router-outlet />
+</main>
+
+<div class="toasts" aria-live="polite">
+  @for (a of avisos.lista(); track a.id) {
+    <div class="toast" [class.toast-ok]="a.nivel === 'ok'" [class.toast-error]="a.nivel === 'error'" [class.toast-alerta]="a.nivel === 'alerta'"
+      [attr.role]="a.nivel === 'error' ? 'alert' : 'status'">
+      <div class="min-w-0 flex-1">
+        <strong>{{ a.titulo }}</strong>
+        @for (l of a.lineas; track $index) { <p>{{ l }}</p> }
+      </div>
+      <button type="button" class="btn-icono btn-icono-sm" (click)="avisos.cerrar(a.id)" aria-label="Cerrar aviso">
+        <app-icono nombre="cerrar" [tam]="15" />
+      </button>
+    </div>
+  }
+</div>

@@ -1,6 +1,6 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "reportes", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "reportes", "start"], "port": 4200 }
+    { "name": "reportes", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "reportes", "run", "dev"], "port": 4200 }
   ]
 }

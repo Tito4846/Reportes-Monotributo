@@ -1,0 +1,214 @@
+<app-encabezado titulo="Nuevo reporte" bajada="Elegí los clientes, entrá con la cuenta de Acont del estudio y el bot arma cada reporte.">
+  @if (proc.corriendo()) {
+    <a [routerLink]="['/ejecuciones', proc.proceso()?.id]" class="btn btn-ok btn-sm">
+      <span class="punto latido"></span>
+      Hay un reporte en curso · Ver avance
+    </a>
+  }
+</app-encabezado>
+
+@if (avisoUltimo(); as aviso) {
+  <div class="alerta alerta-info" role="status">
+    <span class="min-w-0 flex-1">{{ aviso }} <span class="opacity-75">Ya están en la lista de abajo.</span></span>
+    <button type="button" class="btn-link" (click)="empezarDeCero()">Empezar de cero</button>
+    <button type="button" class="btn-icono btn-icono-sm" (click)="avisoUltimo.set(null)" aria-label="Cerrar aviso">
+      <app-icono nombre="cerrar" [tam]="15" />
+    </button>
+  </div>
+}
+
+<div class="nr-grilla">
+  <!-- 1 · Clientes -->
+  <section class="card" aria-labelledby="t-clientes">
+    <header class="card-cab">
+      <span class="paso" [class.paso-listo]="elegidos().length > 0">
+        @if (elegidos().length) { <app-icono nombre="ok" [tam]="15" [trazo]="3" /> } @else { 1 }
+      </span>
+      <div class="min-w-0 flex-1">
+        <h2 id="t-clientes">Clientes</h2>
+        <p>Tocá un cliente para sumarlo. Se procesan en el orden de la derecha.</p>
+      </div>
+      <a routerLink="/clientes" class="btn btn-fantasma btn-sm">
+        Administrar
+      </a>
+    </header>
+
+    <div class="nr-listas">
+      <!-- Disponibles -->
+      <div class="nr-columna">
+        <div class="nr-columna-cab">
+          <h3>Disponibles <span>· {{ disponibles().length }}</span></h3>
+          <button type="button" class="btn-link" (click)="sumarVisibles()" [disabled]="!disponibles().length">
+            Sumar {{ busqueda() ? 'encontrados' : 'todos' }}
+          </button>
+        </div>
+        <div class="px-4 pb-2">
+          <label class="input-grupo">
+            <app-icono nombre="buscar" [tam]="16" />
+            <input class="input" type="search" [value]="busqueda()" (input)="busqueda.set($any($event.target).value)"
+              (keydown.enter)="alEnter($event)" placeholder="Buscar por nombre o CUIT…" aria-label="Buscar cliente" />
+          </label>
+        </div>
+        <ul class="filas nr-scroll" aria-label="Clientes disponibles">
+          @for (c of disponibles(); track c.cuit; let primero = $first) {
+            <li>
+              <button type="button" class="fila tarjeta-cliente" [class.fila-destacada]="primero && !!busqueda()" (click)="sumar(c.cuit)" [attr.aria-label]="'Sumar ' + c.nombre">
+                <span class="foto-cliente"><app-icono nombre="persona" [tam]="27" /></span>
+                <span class="min-w-0 flex-1">
+                  <span class="tc-nombre" [title]="c.nombre">{{ c.nombre }}</span>
+                  <span class="tc-linea">
+                    <span><b>CUIT:</b> {{ c.cuit | cuit }}</span>
+                  </span>
+                </span>
+                <span class="tc-accion">Sumar <app-icono nombre="derecha" [tam]="13" [trazo]="2.4" /></span>
+              </button>
+            </li>
+          } @empty {
+            <li class="vacio">
+              @if (clientes.cargando()) {
+                <span class="girador girador-oscuro"></span>
+                Cargando clientes…
+              } @else if (!clientes.lista().length) {
+                <span class="vacio-icono"><app-icono nombre="nuevoCliente" [tam]="24" /></span>
+                <strong>Todavía no cargaste clientes</strong>
+                <span>Cargalos en la sección Clientes.</span>
+                <a routerLink="/clientes" class="btn btn-primario btn-sm mt-1">Ir a Clientes</a>
+              } @else if (busqueda()) {
+                <span class="vacio-icono"><app-icono nombre="buscar" [tam]="22" /></span>
+                <strong>Sin resultados</strong>
+                <span>Nadie coincide con «{{ busqueda() }}».</span>
+              } @else {
+                <span class="vacio-icono" style="background: var(--color-ok-suave); color: var(--color-ok)"><app-icono nombre="okCirculo" [tam]="24" /></span>
+                <strong>Todos sumados</strong>
+                <span>Ya están todos en la lista para procesar.</span>
+              }
+            </li>
+          }
+        </ul>
+      </div>
+
+      <!-- A procesar -->
+      <div class="nr-columna" [class.nr-zona-error]="intentado() && !elegidos().length">
+        <div class="nr-columna-cab">
+          <h3>A procesar <span>· {{ elegidos().length }}</span></h3>
+          <button type="button" class="btn-link" style="color: var(--color-error-texto)" (click)="vaciar()" [disabled]="!elegidos().length">
+            Vaciar
+          </button>
+        </div>
+        <ol class="filas nr-scroll nr-lista-elegidos !gap-2 !px-4" aria-label="Clientes a procesar, en orden">
+          @for (c of elegidos(); track c.cuit; let i = $index, primero = $first, ultimo = $last) {
+            <li class="fila tarjeta-cliente">
+              <span class="nr-orden">{{ i + 1 }}</span>
+              <span class="foto-cliente"><app-icono nombre="persona" [tam]="27" /></span>
+              <span class="min-w-0 flex-1">
+                <span class="tc-nombre" [title]="c.nombre">{{ c.nombre }}</span>
+                <span class="tc-linea">
+                  <span><b>CUIT:</b> {{ c.cuit | cuit }}</span>
+                  @if (etiquetaReporte(c.cuit); as e) {
+                    <span class="pill" [class.pill-aviso]="e.repetido" [class.pill-marca]="!e.repetido" [title]="e.titulo">{{ e.texto }}</span>
+                  }
+                </span>
+              </span>
+              <span class="nr-acciones-fila">
+                <button type="button" class="btn-icono btn-icono-sm" (click)="mover(i, -1)" [disabled]="primero" [attr.aria-label]="'Subir ' + c.nombre" title="Subir">
+                  <app-icono nombre="arriba" [tam]="16" />
+                </button>
+                <button type="button" class="btn-icono btn-icono-sm" (click)="mover(i, 1)" [disabled]="ultimo" [attr.aria-label]="'Bajar ' + c.nombre" title="Bajar">
+                  <app-icono nombre="abajo" [tam]="16" />
+                </button>
+                <button type="button" class="btn-icono btn-icono-sm btn-icono-peligro" (click)="quitar(c.cuit)" [attr.aria-label]="'Quitar ' + c.nombre" title="Quitar">
+                  <app-icono nombre="cerrar" [tam]="15" />
+                </button>
+              </span>
+            </li>
+          } @empty {
+            <li class="vacio" [style.color]="intentado() ? 'var(--color-error-texto)' : null">
+              <span class="vacio-icono" style="background: #eef0f5; color: var(--color-tenue)"><app-icono nombre="bandeja" [tam]="24" /></span>
+              <strong>La lista está vacía</strong>
+              <span>Sumá clientes desde la izquierda.<br />Con <kbd>Enter</kbd> en el buscador se suma el primero.</span>
+            </li>
+          }
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <!-- Columna derecha -->
+  <div class="nr-lado">
+    <!-- 2 · Acceso a Acont -->
+    <section class="card" aria-labelledby="t-acceso">
+      <header class="card-cab">
+        <span class="paso" [class.paso-listo]="cuitValido() && !!password()">
+          @if (cuitValido() && password()) { <app-icono nombre="ok" [tam]="15" [trazo]="3" /> } @else { 2 }
+        </span>
+        <div class="min-w-0 flex-1">
+          <h2 id="t-acceso">Acceso a Acont</h2>
+          <p>La cuenta del estudio.</p>
+        </div>
+      </header>
+      <div class="card-cuerpo flex flex-col gap-4">
+        <label class="campo">
+          <span class="campo-etiqueta">CUIT del estudio</span>
+          <span class="input-grupo">
+            <input #campoCuit class="input mono" inputmode="numeric" autocomplete="username" [value]="cuitEstudio()"
+              (input)="cuitEstudio.set($any($event.target).value)" (blur)="formatearCuitEstudio()" placeholder="30-12345678-9"
+              [attr.aria-invalid]="intentado() && !cuitValido()" />
+          </span>
+        </label>
+        <label class="campo">
+          <span class="campo-etiqueta">Contraseña</span>
+          <span class="input-grupo">
+            <input #campoClave class="input" [type]="verClave() ? 'text' : 'password'" autocomplete="current-password"
+              [value]="password()" (input)="password.set($any($event.target).value)" placeholder="Contraseña de Acont"
+              [attr.aria-invalid]="intentado() && !password()" />
+            <button type="button" class="btn-icono btn-icono-sm input-accion" (click)="verClave.update((v) => !v)"
+              [attr.aria-pressed]="verClave()" [attr.aria-label]="verClave() ? 'Ocultar contraseña' : 'Ver contraseña'">
+              <app-icono [nombre]="verClave() ? 'ocultar' : 'ver'" [tam]="16" />
+            </button>
+          </span>
+          <span class="campo-ayuda">No se guarda: solo se usa para entrar.</span>
+        </label>
+      </div>
+    </section>
+
+    <!-- 3 · Generar -->
+    <section class="card" aria-labelledby="t-generar">
+      <div class="card-cuerpo flex flex-col gap-4">
+        <div class="flex items-end justify-between gap-3">
+          <div>
+            <span id="t-generar" class="campo-etiqueta">Listo para generar</span>
+            <div class="mt-1 flex items-baseline gap-2">
+              <span class="nr-resumen-numero">{{ elegidos().length }}</span>
+              <span class="suave">{{ elegidos().length === 1 ? 'cliente' : 'clientes' }}</span>
+            </div>
+          </div>
+          <span class="pill pill-marca">{{ mes }}</span>
+        </div>
+
+        <ul class="checklist" aria-label="Qué falta">
+          @for (p of pasos(); track p.a) {
+            <li>
+              <button type="button" [class.listo]="p.listo" [class.falta-fuerte]="!p.listo && intentado()" (click)="irA(p.a)">
+                <span class="check"><app-icono nombre="ok" [tam]="12" [trazo]="3.5" /></span>
+                {{ p.texto }}
+              </button>
+            </li>
+          }
+        </ul>
+
+        <button type="button" class="btn btn-lg btn-generar" (click)="generar()"
+          [disabled]="enviando() || proc.corriendo()" [attr.aria-busy]="enviando() || proc.corriendo()">
+          @if (enviando() || proc.corriendo()) {
+            <span class="girador"></span>
+            {{ enviando() ? 'Iniciando…' : 'Reporte en curso…' }}
+          } @else {
+            Generar reportes
+          }
+        </button>
+        <p class="tenue text-center text-xs">
+          Atajo: <kbd>Ctrl</kbd> + <kbd>Enter</kbd> · Los mails se suben a Gmail desde Ejecuciones.
+        </p>
+      </div>
+    </section>
+  </div>
+</div>

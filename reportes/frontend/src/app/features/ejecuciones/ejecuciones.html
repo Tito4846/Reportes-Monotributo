@@ -1,0 +1,267 @@
+<app-encabezado titulo="Ejecuciones" bajada="Cada vez que generás reportes queda acá: resultados, capturas y el mail de cada cliente.">
+  <a routerLink="/nuevo" class="btn btn-primario">
+    Nuevo reporte
+  </a>
+</app-encabezado>
+
+<div class="ej-grilla">
+  <!-- Historial -->
+  <section class="card ej-historial overflow-hidden" aria-labelledby="t-historial">
+    <header class="card-cab !py-3.5">
+      <h2 id="t-historial" class="flex-1">Historial</h2>
+      <span class="pill">{{ proc.ejecuciones().length }}</span>
+    </header>
+    <ul class="filas" aria-label="Ejecuciones">
+      @for (e of proc.ejecuciones(); track e.id) {
+        <li>
+          <a class="fila !items-start" [routerLink]="['/ejecuciones', e.id]" [class.activo]="e.id === idElegido()"
+            [attr.aria-current]="e.id === idElegido() ? 'page' : null">
+            <span class="ej-fecha"><b>{{ dia(e.inicio) }}</b><small>{{ mesCorto(e.inicio) }}</small></span>
+            <span class="min-w-0 flex-1">
+              <span class="flex items-center justify-between gap-2">
+                <span class="fila-titulo">{{ hora(e.inicio) }} hs</span>
+                @switch (e.estado) {
+                  @case ('corriendo') { <span class="pill pill-marca"><span class="punto latido"></span>En curso</span> }
+                  @case ('error') { <span class="pill pill-error">Cortada</span> }
+                  @default {
+                    <span class="pill" [class.pill-ok]="!e.conError" [class.pill-aviso]="e.conError">
+                      <app-icono [nombre]="e.conError ? 'alerta' : 'ok'" />{{ e.listos }}/{{ e.total }}
+                    </span>
+                  }
+                }
+              </span>
+              <span class="fila-sub block" [title]="nombres(e)">{{ nombres(e) }}</span>
+              <span class="progreso progreso-mini mt-2 block" [class.progreso-ok]="e.estado !== 'corriendo' && !e.conError"
+                [class.progreso-aviso]="e.estado !== 'corriendo' && e.conError" [class.progreso-vivo]="e.estado === 'corriendo'">
+                <span class="progreso-relleno block" [style.width.%]="e.total ? ((e.listos + e.conError) / e.total) * 100 : 0"></span>
+              </span>
+            </span>
+          </a>
+        </li>
+      } @empty {
+        <li class="vacio">
+          @if (proc.cargoHistorial()) {
+            <span class="vacio-icono"><app-icono nombre="historial" [tam]="24" /></span>
+            <strong>Sin ejecuciones</strong>
+            <span>Todavía no generaste reportes.</span>
+          } @else {
+            <span class="girador girador-oscuro"></span>
+            Cargando…
+          }
+        </li>
+      }
+    </ul>
+  </section>
+
+  <!-- Detalle -->
+  @if (ej(); as p) {
+    <div class="flex min-w-0 flex-col gap-5">
+      <section class="card" aria-labelledby="t-detalle">
+        <div class="card-cuerpo flex flex-col gap-4">
+          <div class="flex flex-wrap items-start gap-x-4 gap-y-2">
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-2.5">
+                <h2 id="t-detalle" class="text-xl font-bold tracking-tight first-letter:uppercase">{{ fechaLarga(p.inicio) }}</h2>
+                @switch (p.estado) {
+                  @case ('corriendo') { <span class="pill pill-marca"><span class="punto latido"></span>En curso</span> }
+                  @case ('terminado') { <span class="pill pill-ok"><app-icono nombre="ok" />Terminada</span> }
+                  @case ('error') { <span class="pill pill-error"><app-icono nombre="alerta" />Se cortó</span> }
+                }
+              </div>
+              <p class="suave mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                <span>Empezó {{ hora(p.inicio) }} hs</span>
+                @if (p.fin) { <span>Terminó {{ hora(p.fin) }} hs</span> }
+              </p>
+              @if (p.resultados.length) {
+                <div class="mt-3 flex flex-wrap gap-1.5">
+                  <span class="pill pill-ok"><app-icono nombre="ok" />{{ cuenta().listos }} de {{ p.total }} listos</span>
+                  @if (cuenta().error) { <span class="pill pill-error"><app-icono nombre="errorCirculo" />{{ cuenta().error }} con error</span> }
+                  @if (cuenta().deuda) { <span class="pill pill-aviso"><app-icono nombre="deuda" />{{ cuenta().deuda }} con deuda</span> }
+                  @if (cuenta().listos) {
+                    <span class="pill" [class.pill-ok]="cuenta().subidos === cuenta().listos" [class.pill-info]="cuenta().subidos !== cuenta().listos">
+                      <app-icono nombre="enviar" />{{ cuenta().subidos }}/{{ cuenta().listos }} subidos a Gmail
+                    </span>
+                  }
+                </div>
+              }
+            </div>
+            @if (p.estado !== 'corriendo') {
+              <button type="button" class="btn btn-peligro btn-sm" (click)="eliminar(p)">
+                <app-icono nombre="borrar" [tam]="15" />
+                Borrar
+              </button>
+            }
+          </div>
+
+          @if (p.estado === 'corriendo') {
+            <div class="rounded-xl border border-[var(--color-borde)] bg-[var(--color-superficie-2)] p-4">
+              <div class="mb-2 flex items-center justify-between gap-3 text-sm">
+                <span class="flex min-w-0 items-center gap-2">
+                  <span class="girador girador-oscuro"></span>
+                  <span class="truncate">{{ p.actual ? 'Procesando a ' : 'Entrando a Acont…' }}<b>{{ p.actual }}</b></span>
+                </span>
+                <span class="num font-semibold">{{ p.procesados }} / {{ p.total }}</span>
+              </div>
+              <div class="progreso progreso-vivo"><div class="progreso-relleno" [style.width.%]="p.total ? (p.procesados / p.total) * 100 : 0"></div></div>
+            </div>
+          }
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="t-resultados">
+        <header class="card-cab">
+          <div class="min-w-0 flex-1">
+            <h2 id="t-resultados">Resultados por cliente</h2>
+            <p>«Subir a Gmail» copia el mail con las capturas y abre Gmail listo para enviar.</p>
+          </div>
+        </header>
+
+        <div class="card-cuerpo">
+          @if (p.resultados.length) {
+            <div class="ej-resultados">
+              @for (r of p.resultados; track r.cuit) {
+                <article class="resultado" [class.resultado-error]="!r.ok" [class.resultado-subido]="r.ok && subido(p, r)">
+                  <div class="flex min-w-0 items-center gap-3">
+                    <app-avatar [nombre]="r.nombre" />
+                    <div class="min-w-0">
+                      <h3 class="fila-titulo" [title]="r.nombre">{{ r.nombre }}</h3>
+                      <span class="fila-sub mono block">{{ r.cuit | cuit }}</span>
+                      @if (r.ok && r.mail?.para) {
+                        <span class="fila-sub mt-0.5 flex items-center gap-1" [title]="'Para ' + r.mail?.para">{{ r.mail?.para }}</span>
+                      }
+                    </div>
+                  </div>
+
+                  @if (r.ok) {
+                    <div class="resultado-acciones">
+                      @if (r.archivos?.includes('mail')) {
+                        <button type="button" class="btn btn-secundario btn-sm" (click)="verVista(p, r)" [disabled]="abriendoVista() === r.cuit"
+                          [attr.aria-label]="'Ver el reporte de ' + r.nombre" title="Ver cómo queda el reporte">
+                          @if (abriendoVista() === r.cuit) { <span class="girador girador-oscuro"></span> } @else { <app-icono nombre="ver" [tam]="16" /> }
+                          Ver
+                        </button>
+                      }
+                      @if (subido(p, r)) {
+                        <button type="button" class="btn btn-ok btn-sm" (click)="subir(p, r)" [disabled]="subiendo() === r.cuit"
+                          title="Ya lo subiste a Gmail desde esta PC. Tocá para subirlo de nuevo.">
+                          {{ subiendo() === r.cuit ? 'Copiando…' : 'Subido · repetir' }}
+                        </button>
+                      } @else {
+                        <button type="button" class="btn btn-primario btn-sm" (click)="subir(p, r)" [disabled]="subiendo() === r.cuit"
+                          [title]="r.mail?.para ? 'Abre Gmail con un mail a ' + r.mail?.para : 'Abre Gmail con el mail copiado'">
+                          @if (subiendo() === r.cuit) { <span class="girador"></span> Copiando… } @else { Subir a Gmail }
+                        </button>
+                      }
+                    </div>
+
+                    <div class="resultado-datos">
+                      <div class="min-w-0">
+                        <div class="dato-etiqueta">Facturado</div>
+                        <div class="dato-valor" [title]="r.facturado ?? ''">{{ r.facturado ?? '—' }}</div>
+                      </div>
+                      <div class="min-w-0">
+                        <div class="dato-etiqueta">Categoría</div>
+                        <div class="dato-valor">{{ r.categoria ?? '—' }}</div>
+                        @if (definido(r.limite)) { <div class="dato-extra truncate" [title]="r.limite">{{ r.limite }}</div> }
+                      </div>
+                      <div class="min-w-0">
+                        <div class="dato-etiqueta">Deuda</div>
+                        @if (r.deuda) {
+                          <span class="pill pill-aviso mt-0.5">{{ r.deuda }}</span>
+                        } @else {
+                          <span class="pill pill-ok mt-0.5"><app-icono nombre="ok" />Sin deuda</span>
+                        }
+                      </div>
+                    </div>
+
+                    @for (av of r.avisos ?? []; track $index) {
+                      <div class="alerta alerta-aviso col-span-full !py-2 text-xs">
+                        <span>{{ avisoSimple(av) }}</span>
+                      </div>
+                    }
+                  } @else {
+                    <div class="resultado-error-detalle flex min-w-0 items-start gap-2.5 text-sm" style="color: var(--color-error-texto)">
+                      <div class="min-w-0">
+                        @let ex = explicar(r.error);
+                        <strong class="block">{{ ex.titulo }}</strong>
+                        <span class="suave" [title]="r.error ?? ''">{{ ex.detalle }}</span>
+                      </div>
+                    </div>
+                  }
+                </article>
+              }
+            </div>
+          } @else if (p.estado === 'corriendo') {
+            <div class="vacio">
+              <span class="girador girador-oscuro"></span>
+              <strong>Entrando a Acont…</strong>
+              <span>Los resultados aparecen acá a medida que el bot termina cada cliente.</span>
+            </div>
+          } @else {
+            <div class="vacio">
+              <span class="vacio-icono"><app-icono nombre="bandeja" [tam]="24" /></span>
+              <strong>Sin resultados</strong>
+              <span>{{ p.log.length ? explicar(p.log[p.log.length - 1].replace(ultimaHora, '')).detalle : 'Esta ejecución no llegó a procesar clientes.' }}</span>
+            </div>
+          }
+        </div>
+      </section>
+    </div>
+  } @else {
+    <section class="card">
+      <div class="vacio !py-20">
+        @if (cargando()) {
+          <span class="girador girador-oscuro"></span>
+          Cargando…
+        } @else if (idElegido()) {
+          <span class="vacio-icono" style="background: var(--color-error-suave); color: var(--color-error)"><app-icono nombre="alerta" [tam]="24" /></span>
+          <strong>Esa ejecución no existe</strong>
+          <span>Puede que la hayas borrado. Elegí otra del historial.</span>
+        } @else {
+          <span class="vacio-icono"><app-icono nombre="chispa" [tam]="24" /></span>
+          <strong>Todavía no hay reportes</strong>
+          <span>Cuando generes el primero, vas a ver acá el avance y los resultados.</span>
+          <a routerLink="/nuevo" class="btn btn-primario btn-sm mt-2">Generar el primero</a>
+        }
+      </div>
+    </section>
+  }
+</div>
+
+<dialog #dialogoVista class="modal vista-modal" (close)="vista.set(null)" aria-labelledby="t-vista">
+  @if (vista(); as v) {
+    <header class="dialogo-cab vista-cab">
+      <div class="min-w-0 flex-1">
+        <span class="vista-rotulo">Vista previa del reporte</span>
+        <h2 id="t-vista" class="truncate">{{ v.r.nombre }}</h2>
+        <p>CUIT {{ v.r.cuit | cuit }} · {{ fechaLarga(v.p.inicio) }}</p>
+      </div>
+      <button type="button" class="btn-icono" (click)="cerrarVista()" aria-label="Cerrar vista previa">
+        <app-icono nombre="cerrar" [tam]="18" />
+      </button>
+    </header>
+
+    <div class="vista-cuerpo">
+      <div class="vista-hoja">
+        <dl class="vista-datos">
+          <dt>Para</dt><dd>{{ v.mail.para || 'Al estudio (el cliente no tiene mail)' }}</dd>
+          @if (v.mail.cc) { <dt>CC</dt><dd>{{ v.mail.cc }}</dd> }
+          <dt>Asunto</dt><dd class="font-semibold">{{ v.mail.asunto }}</dd>
+        </dl>
+        <iframe class="vista-mail" scrolling="no" title="Contenido del mail" sandbox="allow-same-origin" [srcdoc]="v.html" (load)="ajustarAlto($event)"></iframe>
+      </div>
+    </div>
+
+    <footer class="dialogo-pie">
+      <a class="btn btn-fantasma btn-sm" [href]="urlArchivo(v.p, v.r, 'mail')" [attr.download]="'reporte - ' + v.r.nombre + '.eml'">
+        <app-icono nombre="descargar" [tam]="15" />
+        Descargar
+      </a>
+      <span class="flex-1"></span>
+      <button type="button" class="btn btn-secundario" (click)="cerrarVista()">Cerrar</button>
+      <button type="button" class="btn btn-primario" (click)="subir(v.p, v.r)" [disabled]="subiendo() === v.r.cuit">
+        @if (subiendo() === v.r.cuit) { <span class="girador"></span> Copiando… } @else { Subir a Gmail }
+      </button>
+    </footer>
+  }
+</dialog>

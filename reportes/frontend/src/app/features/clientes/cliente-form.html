@@ -1,0 +1,86 @@
+<dialog #dialogo class="drawer" (close)="abierto.set(false)" aria-labelledby="t-cliente-form">
+  <form class="flex min-h-0 flex-1 flex-col" (submit)="$event.preventDefault(); guardar()" novalidate>
+    <header class="dialogo-cab border-b border-[var(--color-borde)] !pb-5">
+      @if (cliente(); as c) {
+        <app-avatar [nombre]="nombre() || c.nombre" tam="lg" />
+      } @else {
+        
+      }
+      <div class="min-w-0 flex-1">
+        <h2 id="t-cliente-form">{{ cliente() ? 'Editar cliente' : 'Nuevo cliente' }}</h2>
+        <p class="truncate">{{ cliente() ? cliente()!.nombre : 'Con nombre y CUIT alcanza.' }}</p>
+      </div>
+      <button type="button" class="btn-icono" (click)="abierto.set(false)" aria-label="Cerrar">
+        <app-icono nombre="cerrar" [tam]="18" />
+      </button>
+    </header>
+
+    <div class="dialogo-cuerpo flex-1 !pt-6">
+      <label class="campo">
+        <span class="campo-etiqueta">Nombre o razón social</span>
+        <input class="input" name="nombre" autofocus [value]="nombre()" (input)="nombre.set($any($event.target).value)"
+          [attr.aria-invalid]="intentado() && !nombre().trim()" placeholder="Ej.: Pérez, Juan" />
+        <span class="campo-ayuda">Va en el saludo y en el asunto del mail.</span>
+      </label>
+
+      <label class="campo">
+        <span class="campo-etiqueta">CUIT</span>
+        <input class="input mono" name="cuit" inputmode="numeric" [value]="cuit()" (input)="cuit.set($any($event.target).value)"
+          (blur)="cuit.set(formatear(cuit()))" placeholder="20-12345678-9" [attr.aria-invalid]="intentado() && cuitInvalido()" />
+        <span class="campo-ayuda">11 dígitos, con o sin guiones.</span>
+      </label>
+
+      <label class="campo">
+        <span class="campo-etiqueta">Mail del cliente <em>· opcional</em></span>
+        <span class="input-grupo">
+          <input class="input" type="email" name="email" autocomplete="email" [value]="email()" (input)="email.set($any($event.target).value)"
+            placeholder="cliente@mail.com" [attr.aria-invalid]="intentado() && mailInvalido()" />
+        </span>
+        <span class="campo-ayuda">Si lo dejás vacío, el mail del reporte va al estudio.</span>
+      </label>
+
+      @if (cliente()?.url_ficha; as url) {
+        <div class="ficha-tarjeta">
+          
+          <div class="min-w-0 flex-1">
+            <strong class="block">Ficha en Acont ubicada</strong>
+            <span class="flex flex-wrap items-center gap-x-3">
+              <a class="btn-link" [href]="url" target="_blank" rel="noopener">Abrir ficha</a>
+              <button type="button" class="btn-link !text-[var(--color-suave)]" (click)="olvidarFicha.set(!olvidarFicha())">
+                @if (olvidarFicha()) { <app-icono nombre="ok" [tam]="13" [trazo]="3" /> Se va a volver a buscar } @else { Volver a buscarla }
+              </button>
+            </span>
+          </div>
+        </div>
+      } @else if (cliente()) {
+        <div class="ficha-tarjeta">
+          
+          <div class="min-w-0 flex-1">
+            <strong class="block">Ficha todavía no ubicada</strong>
+            <span class="tenue">El bot la busca sola por CUIT la próxima vez.</span>
+          </div>
+        </div>
+      }
+
+      @if (error(); as e) {
+        <div class="alerta alerta-error" role="alert">
+          <div><strong class="block">No se pudo guardar</strong>{{ e }}</div>
+        </div>
+      }
+    </div>
+
+    <footer class="dialogo-pie">
+      @if (cliente()) {
+        <button type="button" class="btn btn-peligro btn-sm" (click)="eliminar()" [disabled]="guardando()">
+          <app-icono nombre="borrar" [tam]="15" />
+          Eliminar
+        </button>
+      }
+      <span class="flex-1"></span>
+      <button type="button" class="btn btn-secundario" (click)="abierto.set(false)">Cancelar</button>
+      <button type="submit" class="btn btn-primario" [disabled]="guardando()">
+        @if (guardando()) { <span class="girador"></span> Guardando… } @else { Guardar }
+      </button>
+    </footer>
+  </form>
+</dialog>
