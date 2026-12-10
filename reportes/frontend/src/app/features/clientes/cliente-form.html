@@ -1,4 +1,15 @@
-<dialog #dialogo class="drawer" (close)="abierto.set(false)" aria-labelledby="t-cliente-form">
+<!-- En pantalla ancha va en el panel de la derecha de Clientes; si no, en un panel que se abre desde el costado. -->
+@if (enPanel()) {
+  <section class="card cl-form-panel" aria-labelledby="t-cliente-form">
+    <ng-container *ngTemplateOutlet="formulario" />
+  </section>
+} @else {
+  <dialog #dialogo class="drawer" (close)="abierto.set(false)" aria-labelledby="t-cliente-form">
+    <ng-container *ngTemplateOutlet="formulario" />
+  </dialog>
+}
+
+<ng-template #formulario>
   <form class="flex min-h-0 flex-1 flex-col" (submit)="$event.preventDefault(); guardar()" novalidate>
     <header class="dialogo-cab border-b border-[var(--color-borde)] !pb-5">
       @if (cliente(); as c) {
@@ -83,4 +94,4 @@
       </button>
     </footer>
   </form>
-</dialog>
+</ng-template>

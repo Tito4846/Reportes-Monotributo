@@ -1,101 +1,124 @@
-<app-encabezado titulo="Clientes" bajada="Los clientes del estudio. Con nombre y CUIT alcanza: la ficha de Acont la encuentra el bot.">
-  <button type="button" class="btn btn-secundario" (click)="importarAbierto.set(true)">
-    Importar JSON
-  </button>
-  <button type="button" class="btn btn-primario" (click)="abrir(null)">
-    Nuevo cliente
-  </button>
-</app-encabezado>
+<app-encabezado titulo="Clientes" bajada="Los clientes del estudio. Con nombre y CUIT alcanza: la ficha de Acont la encuentra el bot." />
 
-<section class="card overflow-hidden" aria-labelledby="t-lista">
-  <div class="cl-tabla-cab">
-    <h2 id="t-lista" class="sr-only">Listado de clientes</h2>
-    <label class="input-grupo">
-      <app-icono nombre="buscar" [tam]="16" />
-      <input class="input" type="search" [value]="busqueda()" (input)="busqueda.set($any($event.target).value)"
-        placeholder="Buscar por nombre, CUIT o mail…" aria-label="Buscar cliente" />
-    </label>
-    <div class="tabs" role="group" aria-label="Filtrar clientes">
+<!-- Lista a la izquierda; a la derecha el resumen o el cliente que se está editando -->
+<div class="cl-grilla" [class.cl-grilla-con-panel]="anchoGrande()">
+  <section class="card cl-lista" aria-labelledby="t-lista">
+    <div class="cl-lista-cab">
+      <h2 id="t-lista">Listado</h2>
+      <span class="tenue text-sm">{{ visibles().length }} de {{ store.lista().length }}</span>
+      <label class="input-grupo cl-buscar">
+        <app-icono nombre="buscar" [tam]="16" />
+        <input class="input" type="search" [value]="busqueda()" (input)="busqueda.set($any($event.target).value)"
+          placeholder="Buscar nombre, CUIT o mail…" aria-label="Buscar cliente" />
+      </label>
+    </div>
+
+    <!-- Filtros de un clic, con su cantidad -->
+    <div class="cl-filtros" role="group" aria-label="Filtrar clientes">
       @for (f of filtros(); track f.id) {
-        <button type="button" class="tab" [class.activo]="filtro() === f.id" [attr.aria-pressed]="filtro() === f.id" (click)="filtro.set(f.id)">
-          {{ f.texto }}
-          <span class="pill !h-[1.2rem] !px-1.5" [class.pill-aviso]="f.alerta && f.cantidad > 0">{{ f.cantidad }}</span>
+        <button type="button" class="cl-filtro" [class.activo]="filtro() === f.id" [class.cl-filtro-alerta]="f.alerta && f.cantidad > 0"
+          [attr.aria-pressed]="filtro() === f.id" (click)="filtro.set(f.id)">
+          {{ f.texto }} <span class="cl-filtro-num">{{ f.cantidad }}</span>
         </button>
       }
     </div>
-    <span class="tenue ml-auto text-sm">{{ visibles().length }} de {{ store.lista().length }}</span>
-  </div>
 
-  <div class="tabla-scroll">
-    <table class="tabla">
-      <thead>
-        <tr>
-          <th>Cliente</th>
-          <th>CUIT</th>
-          <th>Mail</th>
-          <th>Ficha en Acont</th>
-          <th class="w-12"><span class="sr-only">Acciones</span></th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (c of visibles(); track c.cuit) {
-          <tr class="clicable" [class.activo]="formAbierto() && editando()?.cuit === c.cuit" (click)="abrir(c)">
-            <td>
-              <span class="flex min-w-0 items-center gap-3">
-                <app-avatar [nombre]="c.nombre" tam="sm" />
-                <span class="fila-titulo max-w-[22rem]" [title]="c.nombre">{{ c.nombre }}</span>
-              </span>
-            </td>
-            <td class="mono suave whitespace-nowrap">{{ c.cuit | cuit }}</td>
-            <td class="max-w-[18rem] truncate" [title]="c.email ?? ''">
-              @if (c.email) { <span class="suave">{{ c.email }}</span> } @else {
-                <span class="pill pill-aviso" title="El mail del reporte se arma para el estudio"><app-icono nombre="mail" />Sin mail</span>
-              }
-            </td>
-            <td>
-              @if (c.url_ficha) {
-                <a class="pill pill-ok" [href]="c.url_ficha" target="_blank" rel="noopener" (click)="$event.stopPropagation()" title="Abrir la ficha en Acont">
-                  Ubicada
-                </a>
-              } @else {
-                <span class="pill pill-info" title="El bot la busca por CUIT al generar el reporte"><app-icono nombre="buscar" />Se busca sola</span>
-              }
-            </td>
-            <td class="text-right">
-              <button type="button" class="btn-icono" (click)="$event.stopPropagation(); abrir(c)" [attr.aria-label]="'Editar ' + c.nombre" title="Editar">
-                <app-icono nombre="editar" [tam]="16" />
-              </button>
-            </td>
-          </tr>
-        } @empty {
+    <div class="tabla-scroll cl-tabla">
+      <table class="tabla">
+        <thead>
           <tr>
-            <td colspan="5" class="!border-0">
-              <div class="vacio !py-14">
-                @if (store.cargando()) {
-                  <span class="girador girador-oscuro"></span>
-                  Cargando clientes…
-                } @else if (busqueda() || filtro() !== 'todos') {
-                  <span class="vacio-icono"><app-icono nombre="buscar" [tam]="22" /></span>
-                  <strong>Nada para mostrar</strong>
-                  <span>Ningún cliente coincide con la búsqueda o el filtro.</span>
-                  <button type="button" class="btn btn-secundario btn-sm mt-1" (click)="busqueda.set(''); filtro.set('todos')">Ver todos</button>
-                } @else {
-                  <span class="vacio-icono"><app-icono nombre="nuevoCliente" [tam]="24" /></span>
-                  <strong>Todavía no hay clientes</strong>
-                  <span>Cargalos uno por uno o pegá tu <code>clientes.json</code> anterior.</span>
-                  <div class="mt-2 flex flex-wrap justify-center gap-2">
-                    <button type="button" class="btn btn-primario btn-sm" (click)="abrir(null)">Cargar un cliente</button>
-                    <button type="button" class="btn btn-secundario btn-sm" (click)="importarAbierto.set(true)">Importar JSON</button>
-                  </div>
-                }
-              </div>
-            </td>
+            <th>Cliente</th>
+            <th>Mail</th>
+            <th>Ficha en Acont</th>
+            <th class="w-12"><span class="sr-only">Acciones</span></th>
           </tr>
-        }
-      </tbody>
-    </table>
-  </div>
-</section>
+        </thead>
+        <tbody>
+          @for (c of visibles(); track c.cuit) {
+            <tr class="clicable" [class.activo]="formAbierto() && editando()?.cuit === c.cuit" (click)="abrir(c)">
+              <td>
+                <span class="flex min-w-0 items-center gap-3">
+                  <app-avatar [nombre]="c.nombre" />
+                  <span class="min-w-0">
+                    <span class="fila-titulo block max-w-[24rem]" [title]="c.nombre">{{ c.nombre }}</span>
+                    <span class="cl-datos">
+                      <span class="whitespace-nowrap"><b>CUIT:</b> <span class="mono">{{ c.cuit | cuit }}</span></span>
+                      @if (c.categoria) {
+                        <span class="cl-categoria" [title]="c.actividad ?? ''">{{ c | categoria }}</span>
+                      } @else {
+                        <span class="cl-categoria cl-categoria-falta" title="La lee el bot en Acont la próxima vez que genere su reporte">Sin categoría</span>
+                      }
+                    </span>
+                  </span>
+                </span>
+              </td>
+              <td class="max-w-[18rem] truncate" [title]="c.email ?? ''">
+                @if (c.email) { <span class="suave">{{ c.email }}</span> } @else {
+                  <span class="pill pill-aviso" title="El mail del reporte se arma para el estudio">Sin mail</span>
+                }
+              </td>
+              <td>
+                @if (c.url_ficha) {
+                  <a class="pill pill-ok" [href]="c.url_ficha" target="_blank" rel="noopener" (click)="$event.stopPropagation()" title="Abrir la ficha en Acont">
+                    Ubicada
+                  </a>
+                } @else {
+                  <span class="pill pill-info" title="El bot la busca por CUIT al generar el reporte">Se busca sola</span>
+                }
+              </td>
+              <td class="text-right">
+                <button type="button" class="btn btn-secundario btn-xs" (click)="$event.stopPropagation(); abrir(c)" [attr.aria-label]="'Editar ' + c.nombre">
+                  Editar
+                </button>
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="4" class="!border-0">
+                <div class="vacio !py-14">
+                  @if (store.cargando()) {
+                    <span class="girador girador-oscuro"></span>
+                    Cargando clientes…
+                  } @else if (busqueda() || filtro() !== 'todos') {
+                    <span class="vacio-icono"><app-icono nombre="buscar" [tam]="22" /></span>
+                    <strong>Nada para mostrar</strong>
+                    <span>Ningún cliente coincide con la búsqueda o el filtro.</span>
+                    <button type="button" class="btn btn-secundario btn-sm mt-1" (click)="busqueda.set(''); filtro.set('todos')">Ver todos</button>
+                  } @else {
+                    <span class="vacio-icono"><app-icono nombre="nuevoCliente" [tam]="24" /></span>
+                    <strong>Todavía no hay clientes</strong>
+                    <span>Cargalos uno por uno o pegá tu <code>clientes.json</code> en «Cargar desde JSON».</span>
+                    <button type="button" class="btn btn-primario btn-sm mt-2" (click)="abrir(null)">+ Cargar el primero</button>
+                  }
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
 
-<app-cliente-form [(abierto)]="formAbierto" [cliente]="editando()" (guardado)="guardado($event)" />
-<app-importar-clientes [(abierto)]="importarAbierto" />
+  <aside class="cl-lado" aria-label="Detalle del cliente">
+    @if (anchoGrande() && formAbierto()) {
+      <app-cliente-form [enPanel]="true" [(abierto)]="formAbierto" [cliente]="editando()" (guardado)="guardado($event)" />
+    } @else {
+      <section class="card cl-resumen" aria-labelledby="t-resumen-cl">
+        <h2 id="t-resumen-cl">Resumen</h2>
+        <dl>
+          <div><dt>Clientes</dt><dd>{{ store.lista().length }}</dd></div>
+          <div><dt>Con la ficha ubicada</dt><dd class="cl-ok">{{ store.conFicha() }}</dd></div>
+          <div><dt>Ficha a buscar</dt><dd>{{ store.lista().length - store.conFicha() }}</dd></div>
+          <div><dt>Sin mail</dt><dd [class.cl-mal]="store.sinMail() > 0">{{ store.sinMail() }}</dd></div>
+        </dl>
+        <p class="tenue text-sm">Tocá un cliente de la lista para ver y editar sus datos{{ anchoGrande() ? ' acá' : '' }}.</p>
+        <button type="button" class="btn btn-primario w-full" (click)="abrir(null)">+ Nuevo cliente</button>
+      </section>
+      <app-importar-clientes />
+    }
+  </aside>
+</div>
+
+@if (!anchoGrande()) {
+  <app-cliente-form [(abierto)]="formAbierto" [cliente]="editando()" (guardado)="guardado($event)" />
+}

@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { CARPETA_FRONTEND, PUERTO } from './config';
 import { api } from './rutas/api';
+import { completarCategorias } from './datos/clientes.store';
 
 /**
  * Servidor del generador de reportes: la API en /api (clientes, bot de Acont,
@@ -25,4 +26,6 @@ if (existsSync(join(CARPETA_FRONTEND, 'index.html'))) {
 app.listen(PUERTO, (error) => {
   if (error) throw error;
   console.log(`API de Reportes Monotributo en http://localhost:${PUERTO}`);
+  // Los clientes procesados antes de que se guardara la categoría la toman de su último reporte.
+  completarCategorias().catch((e) => console.error('No se pudo completar la categoría de los clientes:', e));
 });

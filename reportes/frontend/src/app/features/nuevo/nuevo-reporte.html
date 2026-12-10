@@ -42,7 +42,7 @@
             Sumar {{ busqueda() ? 'encontrados' : 'todos' }}
           </button>
         </div>
-        <div class="px-4 pb-2">
+        <div class="nr-buscador">
           <label class="input-grupo">
             <app-icono nombre="buscar" [tam]="16" />
             <input class="input" type="search" [value]="busqueda()" (input)="busqueda.set($any($event.target).value)"
@@ -58,6 +58,7 @@
                   <span class="tc-nombre" [title]="c.nombre">{{ c.nombre }}</span>
                   <span class="tc-linea">
                     <span><b>CUIT:</b> {{ c.cuit | cuit }}</span>
+                    @if (c.categoria) { <span class="cl-categoria" [title]="c.actividad ?? ''">{{ c | categoria }}</span> }
                   </span>
                 </span>
                 <span class="tc-accion">Sumar <app-icono nombre="derecha" [tam]="13" [trazo]="2.4" /></span>
@@ -104,6 +105,7 @@
                 <span class="tc-nombre" [title]="c.nombre">{{ c.nombre }}</span>
                 <span class="tc-linea">
                   <span><b>CUIT:</b> {{ c.cuit | cuit }}</span>
+                  @if (c.categoria) { <span class="cl-categoria" [title]="c.actividad ?? ''">{{ c | categoria }}</span> }
                   @if (etiquetaReporte(c.cuit); as e) {
                     <span class="pill" [class.pill-aviso]="e.repetido" [class.pill-marca]="!e.repetido" [title]="e.titulo">{{ e.texto }}</span>
                   }
@@ -199,7 +201,7 @@
         <button type="button" class="btn btn-lg btn-generar" (click)="generar()"
           [disabled]="enviando() || proc.corriendo()" [attr.aria-busy]="enviando() || proc.corriendo()">
           @if (enviando() || proc.corriendo()) {
-            <span class="girador"></span>
+            <span class="girador girador-oscuro"></span>
             {{ enviando() ? 'Iniciando…' : 'Reporte en curso…' }}
           } @else {
             Generar reportes

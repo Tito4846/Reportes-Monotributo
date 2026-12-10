@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { chromium, type Locator, type Page } from 'playwright-core';
 import {
   ARCHIVO_DATOS_MAIL,
@@ -13,7 +13,7 @@ import {
   URL_CONSOLA_ACONT,
   URL_LOGIN_ACONT,
 } from '../config';
-import { guardarUrlFicha } from '../datos/clientes.store';
+import { guardarCategoria, guardarUrlFicha } from '../datos/clientes.store';
 import { guardarEjecucion, type DatosMail } from '../datos/ejecuciones';
 import { leerDeuda, leerSemestres, leerSituacion, type DatosGrafico } from './ficha-texto';
 import { htmlDeuda, htmlGrafico, htmlSituacion, renderizarPaneles } from './paneles';
@@ -267,12 +267,28 @@ async function abrirFicha(page: Page, cliente: Cliente, carpetaCliente: string):
 /**
  * Abre la composición de la deuda y la captura. El disparador se busca por
  * texto sin importar si es botón, link o pestaña, ni tildes/mayúsculas; si el
- * detalle ya está a la vista, no hace falta tocarlo.
+ * detalle ya está a la vista, no hace falta tocarlo. Si es un enlace a otra
+ * página (así está en la ficha: va a «…/perfil-afip/»), esa página se abre en
+ * una pestaña aparte y se lee de ahí. Si no aparece, deja una captura de lo
+ * que se veía (deuda_diagnostico.png/.html) en la carpeta del cliente.
  */
 export async function capturarDeuda(page: Page, rutaPng: string): Promise<string> {
-  const areaDeuda = page.locator('#mostrar_estructura_deuda');
+  let donde: Page = page;
 
-  if (!(await ignorar(() => areaDeuda.isVisible()))) {
+  const enlace = await enlaceComposicion(page);
+  if (enlace) {
+    // Pestaña aparte: la ficha queda abierta como estaba para el resto del reporte.
+    const pestania = await page.context().newPage();
+    donde = pestania;
+    try {
+      await pestania.goto(enlace, { waitUntil: 'domcontentloaded' });
+    } catch (e) {
+      await ignorar(() => pestania.close());
+      throw new Error(`no abrió la página de la composición de la deuda (${(e as Error).message.split('\n')[0]})`);
+    }
+    await esperar(pestania, 2000);
+    await abrirSeccionPago(pestania);
+  } else if (!(await ignorar(() => page.locator('#mostrar_estructura_deuda').isVisible()))) {
     const texto = /composici[oó]n\s*(de\s*(la\s*)?)?deuda/i;
     const candidatos = [
       page.getByRole('button', { name: texto }),
@@ -288,84 +304,253 @@ export async function capturarDeuda(page: Page, rutaPng: string): Promise<string
         break;
       }
     }
-    if (!disparador) throw new Error('no encontré el botón «Composición deuda» en la ficha');
+    if (!disparador) {
+      const captura = await guardarDiagnosticoDeuda(page, rutaPng);
+      throw new Error(`no encontré el botón «Composición deuda» en la ficha${captura ? ` (captura en ${captura})` : ''}`);
+    }
 
     await ignorar(() => disparador!.scrollIntoViewIfNeeded());
+    // Por si el detalle se abre en una pestaña nueva.
+    const pestania = page.context().waitForEvent('page', { timeout: 2500 }).catch(() => null);
     await disparador.click({ force: true, timeout: 5000 });
-    await esperar(page, 1000);
-    await page.keyboard.press('PageDown');
-    await esperar(page, 500);
-    await page.keyboard.press('End');
+    const nueva = await pestania;
+    if (nueva) {
+      await ignorar(() => nueva.waitForLoadState('domcontentloaded'));
+      donde = nueva;
+    }
+    await esperar(donde, 1000);
+    await donde.keyboard.press('PageDown');
+    await esperar(donde, 500);
+    await donde.keyboard.press('End');
   }
 
   try {
-    const cartel = page.getByText('Cargando', { exact: false }).first();
+    const cartel = donde.getByText('Cargando', { exact: false }).first();
     await cartel.waitFor({ state: 'visible', timeout: 3000 });
     await cartel.waitFor({ state: 'hidden', timeout: 15000 });
   } catch {
-    await esperar(page, 1500);
+    await esperar(donde, 1500);
   }
 
-  // El detalle puede venir en #mostrar_estructura_deuda o en otra caja (a veces
-  // un modal): se reconoce por lo que muestra, «Deuda total» y los «Mes 11/2026».
-  const area = await localizarDetalleDeuda(page, areaDeuda);
-  if (!area) throw new Error('la composición de la deuda no apareció en pantalla');
-  const texto = (await ignorar(() => area.innerText())) ?? '';
+  try {
+    // El detalle puede venir en #mostrar_estructura_deuda, en otra caja (a veces
+    // un modal) o en un iframe: se reconoce por lo que muestra.
+    const area = await localizarDetalleDeuda(donde);
+    if (!area) {
+      const captura = await guardarDiagnosticoDeuda(donde, rutaPng);
+      throw new Error(`la composición de la deuda no apareció en pantalla${captura ? ` (captura de lo que se veía en ${captura})` : ''}`);
+    }
+    const texto = (await ignorar(() => area.innerText())) ?? '';
 
-  // La captura de Acont es solo respaldo: con el texto se arma nuestro panel.
-  await ignorar(async () => {
-    await area.scrollIntoViewIfNeeded();
-    // Se ocultan barras fijas y fondos oscuros, menos el que contiene la deuda.
-    await area.evaluate((objetivo) => {
-      for (const el of Array.from(document.querySelectorAll<HTMLElement>('*'))) {
-        if (el.contains(objetivo)) continue;
-        const estilo = window.getComputedStyle(el);
-        const fijo = estilo.position === 'fixed' || estilo.position === 'sticky';
-        const fondo = typeof el.className === 'string' && el.className.toLowerCase().includes('backdrop');
-        if (fijo || fondo) el.style.display = 'none';
-      }
+    // La captura de Acont es solo respaldo: con el texto se arma nuestro panel.
+    await ignorar(async () => {
+      await area.scrollIntoViewIfNeeded();
+      // Se ocultan barras fijas y fondos oscuros, menos el que contiene la deuda.
+      await area.evaluate((objetivo) => {
+        for (const el of Array.from(document.querySelectorAll<HTMLElement>('*'))) {
+          if (el.contains(objetivo)) continue;
+          const estilo = window.getComputedStyle(el);
+          const fijo = estilo.position === 'fixed' || estilo.position === 'sticky';
+          const fondo = typeof el.className === 'string' && el.className.toLowerCase().includes('backdrop');
+          if (fijo || fondo) el.style.display = 'none';
+        }
+      });
+      await esperar(donde, 800);
+      await area.screenshot({ path: rutaPng });
     });
-    await esperar(page, 800);
-    await area.screenshot({ path: rutaPng });
-  });
-  return texto;
+    return texto;
+  } finally {
+    if (donde !== page) await ignorar(() => donde.close());
+  }
 }
 
-/** Espera (hasta ~20 s) a que el detalle de la deuda esté a la vista y devuelve su caja. */
-async function localizarDetalleDeuda(page: Page, areaConocida: Locator): Promise<Locator | null> {
+/**
+ * Espera (hasta ~20 s) a que el detalle de la deuda esté a la vista y devuelve
+ * su caja: la más chica que muestra «Deuda total» y los períodos («Mes 11/2026»
+ * o, si no hay, «Períodos adeudados»). Busca también dentro de los iframes.
+ */
+async function localizarDetalleDeuda(page: Page): Promise<Locator | null> {
   const marca = 'data-bot-deuda';
   const limite = Date.now() + 20000;
   while (Date.now() < limite) {
-    if (await ignorar(() => areaConocida.isVisible())) {
-      const t = (await ignorar(() => areaConocida.innerText())) ?? '';
-      if (/\d{2}\/\d{4}|deuda total/i.test(t)) return areaConocida;
+    // En «Perfil ARCA», la tarjeta entera (título, saldo a favor y períodos); si no, la caja conocida.
+    for (const selector of ['#card_deuda_monotributo', '#mostrar_estructura_deuda']) {
+      const conocida = page.locator(selector).first();
+      if (await ignorar(() => conocida.isVisible())) {
+        const t = (await ignorar(() => conocida.innerText())) ?? '';
+        if (/\d{2}\/\d{4}/.test(t) && /deuda\s*total/i.test(t)) return conocida;
+      }
     }
-    const hallada = await ignorar(() =>
-      // Sin funciones con nombre adentro: tsx les agrega __name y en la página no existe.
-      page.evaluate((marca) => {
-        const rotulos = Array.from(document.querySelectorAll<HTMLElement>('body *')).filter((el) =>
-          Array.from(el.childNodes).some((n) => n.nodeType === 3 && /deuda total/i.test(n.textContent ?? '')),
-        );
-        for (const rotulo of rotulos) {
-          const caja = rotulo.getBoundingClientRect();
-          if (!caja.width || !caja.height) continue;
-          // Se sube hasta la caja que además tiene la lista de períodos.
-          for (let el: HTMLElement | null = rotulo; el && el !== document.body; el = el.parentElement) {
+    for (const frame of page.frames()) {
+      const hallada = await ignorar(() =>
+        // Sin funciones con nombre adentro: tsx les agrega __name y en la página no existe.
+        frame.evaluate((marca) => {
+          document.querySelectorAll(`[${marca}]`).forEach((x) => x.removeAttribute(marca));
+          let conMeses: HTMLElement | null = null;
+          let largoMeses = Infinity;
+          let conRotulo: HTMLElement | null = null;
+          let largoRotulo = Infinity;
+          for (const el of Array.from(document.querySelectorAll<HTMLElement>('body *'))) {
             const t = el.innerText ?? '';
-            if (/per[ií]odos adeudados/i.test(t) && /\d{2}\/\d{4}/.test(t)) {
-              document.querySelectorAll(`[${marca}]`).forEach((x) => x.removeAttribute(marca));
-              el.setAttribute(marca, '1');
-              return true;
+            if (t.length >= largoRotulo && t.length >= largoMeses) continue;
+            if (!/deuda\s*total/i.test(t)) continue;
+            const caja = el.getBoundingClientRect();
+            if (!caja.width || !caja.height) continue;
+            if (/\d{2}\/\d{4}/.test(t) && t.length < largoMeses) {
+              conMeses = el;
+              largoMeses = t.length;
+            }
+            if (/per[ií]odos?\s+adeudados?/i.test(t) && t.length < largoRotulo) {
+              conRotulo = el;
+              largoRotulo = t.length;
             }
           }
-        }
-        return false;
-      }, marca),
-    );
-    if (hallada) return page.locator(`[${marca}]`).first();
+          const elegido = conMeses ?? conRotulo;
+          if (!elegido) return false;
+          elegido.setAttribute(marca, '1');
+          return true;
+        }, marca),
+      );
+      if (hallada) return frame.locator(`[${marca}]`).first();
+    }
     await esperar(page, 700);
   }
   return null;
+}
+
+/**
+ * En «Perfil ARCA» la composición de la deuda está en la sección «Pago
+ * monotributo», oculta hasta tocarla en el menú de la derecha. Si el menú no
+ * responde, se muestra el panel directamente (ya viene cargado en la página).
+ */
+async function abrirSeccionPago(page: Page): Promise<void> {
+  const boton = page.locator('#menu_pagar, [data-seccion="pago"]').first();
+  if ((await ignorar(() => boton.count())) ?? 0) {
+    await ignorar(() => boton.click({ timeout: 5000 }));
+    await esperar(page, 1500);
+  }
+  await ignorar(() =>
+    page.evaluate(() => {
+      const panel = document.querySelector<HTMLElement>('[data-panel="pago"]');
+      if (panel?.hidden) panel.hidden = false;
+    }),
+  );
+}
+
+/** La dirección a la que lleva «Composición deuda», si es un enlace a otra página. */
+async function enlaceComposicion(page: Page): Promise<string | null> {
+  const url = await ignorar(() =>
+    page.evaluate(() => {
+      const enlaces = Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href]'));
+      for (const a of enlaces) {
+        const esEse =
+          a.id === 'card_deuda_redirigir_deuda' ||
+          a.dataset.accion === 'situacion-composicion' ||
+          /composici[oó]n\s*(de\s*(la\s*)?)?deuda/i.test(a.textContent ?? '');
+        const href = a.getAttribute('href') ?? '';
+        if (esEse && href && href !== '#' && !href.startsWith('javascript')) return a.href;
+      }
+      return null;
+    }),
+  );
+  return url ?? null;
+}
+
+/** Guarda lo que se ve (captura y HTML) junto al reporte del cliente. Devuelve la ruta de la captura. */
+async function guardarDiagnosticoDeuda(page: Page, rutaPng: string): Promise<string | null> {
+  const carpeta = dirname(rutaPng);
+  const png = join(carpeta, 'deuda_diagnostico.png');
+  const ok = await ignorar(async () => {
+    await page.screenshot({ path: png, fullPage: true });
+    await writeFile(join(carpeta, 'deuda_diagnostico.html'), await page.content(), 'utf-8');
+    return true;
+  });
+  return ok ? png : null;
+}
+
+/** Cuántos meses muestra ahora el gráfico de facturación (el Chart.js con «Emitida» de más meses). */
+async function mesesDelGrafico(page: Page): Promise<number> {
+  return (
+    (await ignorar(() =>
+      page.evaluate(() => {
+        type Instancia = { canvas?: HTMLCanvasElement; data?: { labels?: unknown[]; datasets?: { label?: string }[] } };
+        const C = (window as unknown as { Chart?: { instances?: Record<string, Instancia> | Instancia[] } }).Chart;
+        const todas: Instancia[] = C?.instances ? Object.values(C.instances) : [];
+        const conEmitida = todas.filter((c) => c.data?.datasets?.some((d) => /emitid/i.test(d.label ?? '')));
+        return Math.max(0, ...(conEmitida.length ? conEmitida : todas).map((c) => c.data?.labels?.length ?? 0));
+      }),
+    )) ?? 0
+  );
+}
+
+/**
+ * Pasa el gráfico de facturación a la vista «Anual» (Acont lo abre en el semestre actual).
+ * Prueba cada cosa que diga «Anual» (botón, pestaña, fila de la tabla de semestres…) y se
+ * queda con la que deja el gráfico en 12 meses. Si ninguna lo logra, guarda un diagnóstico.
+ */
+async function elegirAnual(page: Page, carpetaCliente: string): Promise<void> {
+  if ((await mesesDelGrafico(page)) >= 12) return;
+
+  // Marca los candidatos dentro de la página: primero los del área del gráfico, después el resto.
+  const total =
+    (await ignorar(() =>
+      page.evaluate(() => {
+        const area = document.querySelector('#area_graficos_h');
+        const anual = /^\s*anual\s*$/i;
+        const vistos = new Set<Element>();
+        const lista: Element[] = [];
+        const sumar = (raiz: ParentNode) => {
+          for (const el of Array.from(raiz.querySelectorAll<HTMLElement>('*'))) {
+            if (!anual.test(el.innerText ?? el.textContent ?? '')) continue;
+            if (Array.from(el.children).some((h) => anual.test((h as HTMLElement).innerText ?? ''))) continue; // el más chico
+            const clicable = el.closest('button, a, [role="tab"], [role="button"], [onclick], label, li, tr, .btn') ?? el;
+            // Nunca un enlace que lleve a otra página.
+            const href = clicable.getAttribute('href');
+            if (href && href !== '#' && !href.startsWith('javascript')) continue;
+            for (const x of [clicable, el]) {
+              if (!vistos.has(x)) {
+                vistos.add(x);
+                lista.push(x);
+              }
+            }
+          }
+        };
+        if (area) sumar(area);
+        sumar(document);
+        lista.slice(0, 10).forEach((el, i) => el.setAttribute('data-bot-anual', String(i)));
+        return Math.min(lista.length, 10);
+      }),
+    )) ?? 0;
+
+  for (let i = 0; i < total; i++) {
+    const c = page.locator(`[data-bot-anual="${i}"]`);
+    await ignorar(() => c.scrollIntoViewIfNeeded({ timeout: 2000 }));
+    // Click normal (dispara los eventos como una persona); si no se puede, forzado.
+    const ok =
+      (await ignorar(async () => (await c.click({ timeout: 3000 }), true))) ??
+      (await ignorar(async () => (await c.click({ force: true, timeout: 3000 }), true)));
+    if (!ok) continue;
+    await esperar(page, 1800);
+    if ((await mesesDelGrafico(page)) >= 12) return;
+  }
+
+  const meses = await mesesDelGrafico(page);
+  log(`⚠ No pude pasar el gráfico a «Anual» (muestra ${meses} meses). Guardé un diagnóstico en grafico_diagnostico.html.`);
+  await ignorar(async () => {
+    const info = await page.evaluate(() => {
+      type Instancia = { canvas?: HTMLCanvasElement; data?: { labels?: unknown[]; datasets?: { label?: string }[] } };
+      const C = (window as unknown as { Chart?: { instances?: Record<string, Instancia> | Instancia[] } }).Chart;
+      const todas: Instancia[] = C?.instances ? Object.values(C.instances) : [];
+      const graficos = todas.map((c) => ({ canvas: c.canvas?.id ?? '', labels: c.data?.labels ?? [], series: c.data?.datasets?.map((d) => d.label) ?? [] }));
+      const area = document.querySelector('#area_graficos_h');
+      return { graficos, html: (area?.parentElement ?? area)?.outerHTML ?? '' };
+    });
+    await writeFile(
+      join(carpetaCliente, 'grafico_diagnostico.html'),
+      `<!-- Gráficos encontrados:\n${JSON.stringify(info.graficos, null, 1).replace(/--/g, '- -')}\n-->\n${info.html}`,
+      'utf-8',
+    );
+  });
 }
 
 /**
@@ -381,10 +566,9 @@ async function leerGraficoMensual(page: Page): Promise<Pick<DatosGrafico, 'meses
       const visibles = todas.filter((c) => c.data?.datasets?.length && c.data.labels?.length);
       const enArea = visibles.filter((c) => c.canvas?.closest('#area_graficos_h'));
       const lista = enArea.length ? enArea : visibles;
-      // La que tiene «Emitida»; si no, la de más meses.
-      const elegida =
-        lista.find((c) => c.data!.datasets!.some((d) => /emitid/i.test(d.label ?? ''))) ??
-        lista.sort((a, b) => b.data!.labels!.length - a.data!.labels!.length)[0];
+      // Entre las que tienen «Emitida» (si no hay, todas), la de más meses: la anual.
+      const conEmitida = lista.filter((c) => c.data!.datasets!.some((d) => /emitid/i.test(d.label ?? '')));
+      const elegida = (conEmitida.length ? conEmitida : lista).sort((a, b) => b.data!.labels!.length - a.data!.labels!.length)[0];
       if (!elegida) return null;
       const num = (v: unknown) => {
         const n = typeof v === 'number' ? v : typeof v === 'object' && v && 'y' in v ? Number((v as { y: unknown }).y) : Number(v);
@@ -485,6 +669,17 @@ async function procesarCliente(cliente: Cliente, carpetaBase: string, page: Page
     const letra = (await page.locator('#card_deuda_categoria').innerText()).trim();
     if (letra) categoriaStr = `Categoría ${letra}`;
   });
+  // Queda en el cliente (con la actividad: «Servicios» o venta de bienes) para
+  // verla en Clientes sin abrir el reporte.
+  const actividad = await ignorar(() =>
+    page.evaluate(() => {
+      const cartel = document.querySelector('[data-campo="categoria"]')?.getAttribute('title')?.trim();
+      if (cartel) return cartel;
+      const info = JSON.parse(document.querySelector('#info')?.textContent || '{}');
+      return String(info?.monotributo?.concepto_venta ?? '').trim() || null;
+    }),
+  );
+  await ignorar(() => guardarCategoria(cliente.cuit, categoriaStr, actividad));
 
   await ignorar(async () => {
     const texto = await page
@@ -552,6 +747,8 @@ async function procesarCliente(cliente: Cliente, carpetaBase: string, page: Page
     await page.locator("text='Por Fecha'").first().click({ force: true });
     await esperar(page, 1500);
   });
+  // Siempre el año completo: Acont abre el gráfico en el semestre actual.
+  await elegirAnual(page, carpetaCliente);
   const areaGrafico = page.locator('#area_graficos_h');
   await areaGrafico.waitFor({ state: 'attached' });
   await areaGrafico.screenshot({ path: ruta('grafico') });

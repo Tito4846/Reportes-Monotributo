@@ -15,8 +15,8 @@ export interface Encabezado {
   fecha: Date;
 }
 
-/** Resolución de las imágenes (2 = nítidas en pantallas y al hacer zoom). */
-const ESCALA = 2;
+/** Resolución de las imágenes (3 = bien nítidas en cualquier pantalla y al hacer zoom). */
+const ESCALA = 3;
 
 const ESTILO = `
   * { box-sizing: border-box; }
@@ -93,54 +93,38 @@ const ESTILO = `
   .leyenda span::before { content: ""; display: inline-block; width: 34px; height: 12px; margin-right: 7px; vertical-align: -1px; background: var(--c); }
   .linea { border-top: 1px solid #ececef; margin: 4px 0 12px; }
 
-  /* Situación: copia de la pantalla de Acont (mismas medidas, colores y tipografía) */
-  .sit { width: 1490px; font-family: "Manrope", "Segoe UI", Arial, sans-serif; color: #2b2b30; padding: 2px; }
-  .sit .s-cab { display: flex; align-items: baseline; gap: 8px; margin: 0 0 12px 0; }
-  .sit .s-cab h1 { margin: 0; font-size: 17px; font-weight: 700; color: #26262b; }
-  .sit .s-cab span { font-size: 12px; color: #55565c; }
-  .sit .s-grilla { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 13px; align-items: stretch; }
-  .sit .s-card { border: 1px solid #e6e6ea; border-radius: 10px; padding: 18px 16px 20px; background: #fff; min-height: 568px; }
-  .sit .s-card.ambar { border-color: #f6c86f; }
-  .sit .s-card.roja { border-color: #f0a8a3; }
-  .sit h2 { margin: 0; font-size: 17px; font-weight: 700; color: #26262b; }
-  .sit .s-bajada { margin: 7px 0 12px; font-size: 12.5px; color: #4e4f55; display: flex; align-items: center; gap: 8px; }
-  .sit .s-chip { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: -0.1px; margin-bottom: 14px; }
-  .sit .s-chip.ambar { background: #fdefc0; color: #b0560a; }
-  .sit .s-chip.ok { background: #e3f5ea; color: #178a4d; }
-  .sit .s-chip.mal { background: #fde6e4; color: #d2392f; }
-  .sit .s-chip.info { background: #ebeaf6; color: #2f2a86; }
-  .sit .s-barra { position: relative; height: 10px; border-radius: 999px; background: #ebebee; overflow: hidden; }
-  .sit .s-barra > i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; }
-  .sit .s-ambar { background: #f2a124; } .sit .s-verde { background: #27a865; } .sit .s-cobre { background: #cd8443; } .sit .s-rojo { background: #e5534b; }
-  .sit .s-escala { display: flex; justify-content: space-between; font-size: 12px; color: #2f3035; margin-top: 6px; }
-  .sit .s-nota { font-size: 12.5px; color: #3a3b40; margin-top: 8px; }
-  .sit .s-nota b { font-weight: 700; color: #26262b; }
-  .sit .s-chica { font-size: 11px; color: #75767c; margin-top: 4px; }
-  .sit .s-linea { border-top: 1px solid #e5e5e8; margin: 12px 0 6px; }
-  .sit .s-fila { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; font-size: 14px; color: #3a3b40; }
-  .sit .s-fila span { display: inline-flex; align-items: center; gap: 9px; }
-  .sit .s-fila b { font-weight: 700; color: #26262b; }
-  .sit .s-rojo-t { color: #e04b42 !important; } .sit .s-verde-t { color: #1f9e5c !important; } .sit .s-ambar-t { color: #b8660c !important; }
-  .sit .s-toggle { display: flex; align-items: center; justify-content: center; gap: 12px; height: 34px; border-radius: 999px; background: #f0f0f2; font-size: 13px; margin: 0 0 6px; }
-  .sit .s-toggle .on { color: #2e2a86; font-weight: 700; }
-  .sit .s-toggle .off { color: #8a8b91; }
-  .sit .s-switch { position: relative; width: 46px; height: 24px; border-radius: 999px; background: #2e2789; }
-  .sit .s-switch::after { content: ""; position: absolute; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; }
-  .sit .s-switch.izq::after { left: 3px; } .sit .s-switch.der::after { right: 3px; }
+  /* Situación: estilo propio y sobrio (misma información que la ficha, sin el aspecto de Acont) */
+  .sit { width: 1320px; color: #2d2f36; padding: 2px; }
+  .sit .s-grilla { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
+  .sit .s-card { border: 1px solid #dfe2e8; border-radius: 8px; padding: 18px 20px 20px; background: #fff; }
+  .sit h2 { margin: 0; font-size: 16px; font-weight: 700; color: #1f2128; text-transform: none; }
+  .sit .s-bajada { margin: 3px 0 14px; font-size: 12.5px; color: #6b6f78; }
+  .sit .s-chip { display: inline-block; padding: 3px 9px; border-radius: 5px; font-size: 12px; font-weight: 600; margin-bottom: 14px; border: 1px solid; }
+  .sit .s-chip.ambar { background: #fbf5e9; border-color: #ecd9b0; color: #8a5a12; }
+  .sit .s-chip.ok { background: #f0f6f2; border-color: #cfe3d6; color: #2f6f4c; }
+  .sit .s-chip.mal { background: #fbf0ef; border-color: #ecc9c6; color: #9b3530; }
+  .sit .s-chip.info { background: #f3f4f6; border-color: #dfe2e8; color: #4b4f58; }
+  .sit .s-barra { position: relative; height: 8px; border-radius: 4px; background: #eceef2; overflow: hidden; }
+  .sit .s-barra > i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; }
+  .sit .s-ambar { background: #c8943a; } .sit .s-verde { background: #4a8f6a; } .sit .s-cobre { background: #6b7a90; } .sit .s-rojo { background: #b9524c; }
+  .sit .s-escala { display: flex; justify-content: space-between; font-size: 12px; color: #6b6f78; margin-top: 6px; }
+  .sit .s-nota { font-size: 13px; color: #4b4f58; margin-top: 10px; }
+  .sit .s-nota b { font-weight: 700; color: #1f2128; }
+  .sit .s-chica { font-size: 11.5px; color: #80848e; margin-top: 4px; }
+  .sit .s-linea { border-top: 1px solid #eceef2; margin: 14px 0 6px; }
+  .sit .s-fila { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 8px 0; font-size: 14px; color: #4b4f58; border-bottom: 1px solid #f2f3f6; }
+  .sit .s-fila:last-child { border-bottom: 0; }
+  .sit .s-fila b { font-weight: 700; color: #1f2128; }
+  .sit .s-rojo-t { color: #a83b35 !important; } .sit .s-verde-t { color: #2f6f4c !important; } .sit .s-ambar-t { color: #8a5a12 !important; }
   .sit .s-letra { position: relative; height: 18px; }
-  .sit .s-letra span { position: absolute; bottom: 2px; transform: translateX(-50%); font-size: 13px; font-weight: 700; color: #26262b; }
-  .sit .s-caja { background: #edf0f4; border-radius: 8px; padding: 14px 16px 16px; margin-top: 6px; font-size: 14px; line-height: 1.5; color: #3a3b40; }
-  .sit .s-caja + .s-caja { margin-top: 6px; }
-  .sit .s-separado { margin-top: 36px; }
-  .sit .s-caja b { font-weight: 700; color: #26262b; }
-  .sit .s-tit { font-size: 11.5px; font-weight: 700; color: #55565c; text-transform: uppercase; display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
-  .sit .s-caja hr { border: 0; border-top: 1px solid #c6cbd3; margin: 6px 0 8px; }
-  .sit .s-grande { font-size: 18px; font-weight: 700; color: #26262b; margin-top: 4px; }
-  .sit .s-ok { display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; background: #2eb873; color: #fff; font-size: 9px; font-weight: 800; margin-right: 8px; vertical-align: -2px; }
-  .sit .s-ok.cruz { background: #e5534b; }
-  .sit .s-dentro { font-weight: 700; color: #26262b; }
-  .sit .s-msg { color: #e04b42; font-size: 13.5px; margin: 6px 0; }
-  .i { display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; background: #6b60b2; color: #fff; font: 800 9.5px/1 "Manrope", "Segoe UI", Arial, sans-serif; flex-shrink: 0; }
+  .sit .s-letra span { position: absolute; bottom: 2px; transform: translateX(-50%); font-size: 12.5px; font-weight: 700; color: #1f2128; }
+  .sit .s-caja { border: 1px solid #e6e8ed; background: #f7f8fa; border-radius: 6px; padding: 12px 14px 13px; margin-top: 10px; font-size: 13.5px; line-height: 1.5; color: #4b4f58; }
+  .sit .s-caja b { font-weight: 700; color: #1f2128; }
+  .sit .s-tit { font-size: 11px; font-weight: 700; letter-spacing: .4px; color: #6b6f78; text-transform: uppercase; margin-bottom: 4px; }
+  .sit .s-caja hr { border: 0; border-top: 1px solid #e3e5ea; margin: 8px 0; }
+  .sit .s-grande { font-size: 18px; font-weight: 700; color: #1f2128; }
+  .sit .s-dentro { font-weight: 700; color: #1f2128; }
+  .sit .s-msg { color: #a83b35; font-size: 13.5px; margin: 6px 0; }
 `;
 
 function esc(t: string | null | undefined): string {
@@ -180,7 +164,7 @@ function formatoCuit(c: string): string {
 }
 
 function pagina(cuerpo: string): string {
-  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=block"><style>${ESTILO}</style></head><body>${cuerpo}</body></html>`;
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><style>${ESTILO}</style></head><body>${cuerpo}</body></html>`;
 }
 
 const MESES_CORTOS: Record<string, number> = { ene: 0, feb: 1, mar: 2, abr: 3, may: 4, jun: 5, jul: 6, ago: 7, sep: 8, set: 8, oct: 9, nov: 10, dic: 11 };
@@ -205,23 +189,22 @@ const pct = (x: number) => `${Math.round(acotar(x) * 1000) / 10}%`;
 // Panel 1: Situación
 // ---------------------------------------------------------------------------
 
-export function htmlSituacion(d: DatosSituacion, _e: Encabezado): string {
+export function htmlSituacion(d: DatosSituacion, e: Encabezado): string {
   const p = d.pagos;
   const f = d.facturacion;
   const r = d.recategorizacion;
-  const I = '<i class="i">i</i>';
   const chipS = (t: string | null) => (t ? `<span class="s-chip ${tono(t)}">${esc(t)}</span>` : '');
 
   const adeudados = p.periodosAdeudados ?? 0;
   const pendiente = montoANumero(p.pendiente) ?? 0;
-  const pagos = `<div class="s-card ${adeudados ? 'ambar' : ''}">
+  const pagos = `<div class="s-card">
     <h2>Pagos ARCA</h2><p class="s-bajada">Situación de pago frente al Monotributo</p>
     ${chipS(p.estado)}
     <div class="s-barra"><i class="${adeudados ? 's-ambar' : 's-verde'}" style="width:${pct(Math.max(adeudados, 0.3) / 10)}"></i></div>
     <div class="s-escala"><span>0</span><span>10 períodos</span></div>
     <div class="s-nota">Períodos adeudados consecutivos: <b>${adeudados}</b></div>
     <div class="s-linea"></div>
-    ${p.pendiente ? `<div class="s-fila"><span>Pendiente de pago ${I}</span><b class="${pendiente > 0 ? 's-rojo-t' : ''}">${esc(p.pendiente)}</b></div>` : ''}
+    ${p.pendiente ? `<div class="s-fila"><span>Pendiente de pago</span><b class="${pendiente > 0 ? 's-rojo-t' : ''}">${esc(p.pendiente)}</b></div>` : ''}
     ${p.cuota ? `<div class="s-fila"><span>Cuota mensual${p.categoria ? ` cat. ${esc(p.categoria)}` : ''}</span><b>${esc(p.cuota)}</b></div>` : ''}
     ${p.debito ? `<div class="s-fila"><span>Débito automático</span><b>${esc(p.debito)}</b></div>` : ''}
     ${p.actualizada ? `<div class="s-fila"><span>Actualizada</span><b>${esc(p.actualizada)}</b></div>` : ''}
@@ -243,32 +226,31 @@ export function htmlSituacion(d: DatosSituacion, _e: Encabezado): string {
   const analisis = [
     f.aunPuede ? `Aún se puede facturar <b>${esc(f.aunPuede.monto)}</b> antes de pasar el límite de la <b>Cat. ${esc(f.aunPuede.categoria)}</b>.` : '',
     f.excedido
-      ? `<span class="s-ok cruz">!</span><span class="s-dentro">Excedió el límite de la cat. ${esc(f.excedido.categoria)}</span>${f.excedido.monto ? `<br>Monto excedido <b class="s-rojo-t">${esc(f.excedido.monto)}</b>` : ''}`
+      ? `<span class="s-dentro s-rojo-t">Excedió el límite de la cat. ${esc(f.excedido.categoria)}</span>${f.excedido.monto ? `<br>Monto excedido <b class="s-rojo-t">${esc(f.excedido.monto)}</b>` : ''}`
       : '',
     f.dentro
-      ? `<span class="s-ok">✓</span><span class="s-dentro">Dentro de los márgenes de la cat. ${esc(f.dentro.categoria)}</span>${f.dentro.queda ? `<br>Aún queda por facturar <b class="s-verde-t">${esc(f.dentro.queda)}</b>` : ''}`
+      ? `<span class="s-dentro">Dentro de los márgenes de la cat. ${esc(f.dentro.categoria)}</span>${f.dentro.queda ? `<br>Aún queda por facturar <b class="s-verde-t">${esc(f.dentro.queda)}</b>` : ''}`
       : '',
   ].filter(Boolean);
   const letra = f.categoria
     ? `<div class="s-letra"><span style="left:${uso != null ? pct(Math.min(Math.max(uso, 0.025), 0.975)) : '50%'}">${esc(f.categoria)}</span></div>`
     : '';
-  const facturacion = `<div class="s-card ${excedida ? 'roja' : ''}">
-    <h2>Facturación acumulada</h2><p class="s-bajada">Categoría según facturación ${I}</p>
+  const facturacion = `<div class="s-card">
+    <h2>Facturación acumulada</h2><p class="s-bajada">Categoría según facturación</p>
     ${chipS(f.etiqueta)}
-    <div class="s-toggle"><span class="on">Publicada</span><span class="s-switch izq"></span><span class="off">Proyectada</span></div>
     ${letra}
     ${uso != null ? `<div class="s-barra"><i class="${excedida ? 's-rojo' : 's-verde'}" style="width:${pct(uso)}"></i></div>` : ''}
     ${f.anterior || f.siguiente ? `<div class="s-escala"><span>${esc(f.anterior)}</span><span>${esc(f.siguiente)}</span></div>` : ''}
     ${f.acumulado ? `<div class="s-nota">Acumulado: <b>${esc(f.acumulado)}</b></div>` : ''}
     <div class="s-linea"></div>
-    ${analisis.length ? `<div class="s-caja s-separado"><div class="s-tit">Análisis del cálculo ${I}</div>${analisis.join('<hr>')}</div>` : ''}
-    ${f.margen365 ? `<div class="s-caja ${analisis.length ? '' : 's-separado'}"><div class="s-tit">Margen facturación 365 días ${I}</div><div class="s-grande">${esc(f.margen365)}</div></div>` : ''}
+    ${analisis.length ? `<div class="s-caja"><div class="s-tit">Análisis del cálculo</div>${analisis.join('<hr>')}</div>` : ''}
+    ${f.margen365 ? `<div class="s-caja"><div class="s-tit">Margen de facturación 365 días</div><div class="s-grande">${esc(f.margen365)}</div></div>` : ''}
   </div>`;
 
-  const avance = avancePeriodo(r.desde, r.hasta, _e.fecha);
+  const avance = avancePeriodo(r.desde, r.hasta, e.fecha);
   const riesgoTono = tono(r.riesgo ? `riesgo ${r.riesgo}` : null);
-  const recat = `<div class="s-card ${excedida ? 'roja' : ''}">
-    <h2>Próxima recategorización</h2><p class="s-bajada">Análisis orientativo ${I}</p>
+  const recat = `<div class="s-card">
+    <h2>Próxima recategorización</h2><p class="s-bajada">Análisis orientativo</p>
     ${chipS(r.etiqueta)}
     ${avance != null ? `<div class="s-barra"><i class="s-cobre" style="width:${pct(avance)}"></i></div>` : ''}
     ${r.desde || r.hasta ? `<div class="s-escala"><span>${esc(r.desde)}</span><span>${r.faltanDias != null ? `faltan ${r.faltanDias} días` : ''}</span><span>${esc(r.hasta)}</span></div>` : ''}
@@ -279,7 +261,7 @@ export function htmlSituacion(d: DatosSituacion, _e: Encabezado): string {
   </div>`;
 
   return pagina(`<div class="panel sit" id="panel">
-    <div class="s-cab"><h1>Situación</h1><span>· datos de ARCA</span></div>
+    ${cabecera('Situación', 'datos de ARCA', e)}
     <div class="s-grilla">${pagos}${facturacion}${recat}</div>
   </div>`);
 }
@@ -414,7 +396,6 @@ export async function renderizarPaneles(contexto: BrowserContext, trabajos: { ht
     await page.setViewportSize({ width: 1560 * ESCALA, height: 900 }).catch(() => undefined);
     for (const t of trabajos) {
       await page.setContent(t.html, { waitUntil: 'load', timeout: 15000 }).catch(() => undefined);
-      // La tipografía de Acont (Manrope) viene de Google Fonts; sin internet queda Segoe UI.
       await page.evaluate(() => document.fonts.ready.then(() => true)).catch(() => undefined);
       await page.locator('#panel').screenshot({ path: t.ruta });
     }

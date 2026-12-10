@@ -10,6 +10,13 @@ export interface Cliente {
    * en el listado de clientes la primera vez y la guarda acá.
    */
   url_ficha?: string;
+  /**
+   * Letra de la categoría del monotributo (A a K). No se carga a mano: la
+   * guarda el bot cada vez que la lee en la ficha de Acont.
+   */
+  categoria?: string;
+  /** Tipo de actividad según Acont: «Servicios» o venta de bienes. También la guarda el bot. */
+  actividad?: string;
 }
 
 export interface EstadoSistema {

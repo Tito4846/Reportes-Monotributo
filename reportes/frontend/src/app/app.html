@@ -1,13 +1,15 @@
+<!-- Encabezado principal: fijo arriba al desplazarse -->
 <header class="barra">
   <div class="barra-interior">
-    <a class="marca" routerLink="/nuevo" aria-label="Reportes Monotributo, ir al inicio">
-      <span class="marca-logo"><app-icono nombre="grafico" [tam]="19" [trazo]="2.4" /></span>
-      <span class="marca-texto">
-        <strong>Reportes</strong>
-        <small>Monotributo</small>
-      </span>
-    </a>
+    <!-- Fila superior: marca -->
+    <div class="barra-fila">
+      <a class="marca" routerLink="/nuevo" aria-label="Reportes Monotributo, ir al inicio">
+        <span class="marca-logo"><app-icono nombre="grafico" [tam]="18" [trazo]="2.4" /></span>
+        <span class="marca-titulo">Reportes Monotributo</span>
+      </a>
+    </div>
 
+    <!-- Fila inferior: pestañas -->
     <nav class="nav" aria-label="Secciones">
       <a class="nav-item" routerLink="/nuevo" routerLinkActive="activo" ariaCurrentWhenActive="page">
         Nuevo reporte
@@ -27,16 +29,6 @@
         }
       </a>
     </nav>
-
-    <div class="barra-derecha">
-      @if (proc.corriendo()) {
-        <a class="barra-progreso" [routerLink]="['/ejecuciones', proc.proceso()?.id]" title="Ver el avance">
-          <span class="girador" aria-hidden="true"></span>
-          <span><strong>Generando</strong> · {{ proc.proceso()?.procesados }} de {{ proc.proceso()?.total }}</span>
-          <span class="progreso progreso-mini progreso-vivo block"><span class="progreso-relleno block" [style.width.%]="avance()"></span></span>
-        </a>
-      }
-    </div>
   </div>
 </header>
 

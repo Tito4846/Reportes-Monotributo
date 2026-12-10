@@ -1,9 +1,9 @@
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { DATA_DIR, DOMINIOS_ACONT, EMAIL_ESTUDIO, RUTA_CLIENTES } from '../config';
+import { CARPETA_EJECUCIONES, DATA_DIR, DOMINIOS_ACONT, EMAIL_ESTUDIO, RUTA_CLIENTES } from '../config';
 import { dominio, idDeFicha, type CorreosAcont } from '@shared/correos-acont';
-import type { Cliente, ResultadoCorreosAcont, ResultadoImportacion } from '@shared/models';
+import type { Cliente, Proceso, ResultadoCorreosAcont, ResultadoImportacion } from '@shared/models';
 
 async function asegurarArchivo(): Promise<void> {
   if (!existsSync(RUTA_CLIENTES)) {
@@ -34,12 +34,23 @@ export function esUrlAcont(url: string): boolean {
   }
 }
 
+/**
+ * La letra de la categoría del monotributo (A a K), venga como «E» o como
+ * «Categoría E» (así la guarda el bot en los resultados). Si no es una, null.
+ */
+export function letraCategoria(valor: unknown): string | null {
+  const m = String(valor ?? '').trim().match(/^(?:categor[ií]a\s+)?([A-K])$/i);
+  return m ? m[1].toUpperCase() : null;
+}
+
 /** Valida y limpia un cliente. Solo nombre y CUIT son obligatorios. */
 export function normalizarCliente(c: Partial<Cliente>): Cliente {
   const nombre = String(c?.nombre ?? '').trim();
   const cuit = soloDigitos(c?.cuit);
   const email = String(c?.email ?? '').trim();
   const url = String(c?.url_ficha ?? '').trim();
+  const categoria = letraCategoria(c?.categoria);
+  const actividad = String(c?.actividad ?? '').trim().slice(0, 40);
 
   if (!nombre) throw new Error('Falta el nombre del cliente.');
   if (cuit.length !== 11) throw new Error(`El CUIT de «${nombre}» tiene que tener 11 dígitos.`);
@@ -51,12 +62,15 @@ export function normalizarCliente(c: Partial<Cliente>): Cliente {
   const limpio: Cliente = { cuit, nombre };
   if (email) limpio.email = email;
   if (url) limpio.url_ficha = url;
+  if (categoria) limpio.categoria = categoria;
+  if (actividad) limpio.actividad = actividad;
   return limpio;
 }
 
 /**
  * Crea un cliente nuevo, o actualiza el que tenga `cuitOriginal`. Si no se
- * manda la ficha y el CUIT no cambió, se conserva la que encontró el bot.
+ * manda la ficha y el CUIT no cambió, se conserva la que encontró el bot; la
+ * categoría también se conserva mientras no cambie el CUIT.
  */
 export async function guardarCliente(datos: Partial<Cliente>, cuitOriginal?: string): Promise<Cliente[]> {
   const limpio = normalizarCliente(datos);
@@ -74,6 +88,12 @@ export async function guardarCliente(datos: Partial<Cliente>, cuitOriginal?: str
     const previo = clientes[idx];
     if (!limpio.url_ficha && previo.url_ficha && previo.cuit === limpio.cuit && !('url_ficha' in datos)) {
       limpio.url_ficha = previo.url_ficha;
+    }
+    if (!limpio.categoria && previo.categoria && previo.cuit === limpio.cuit) {
+      limpio.categoria = previo.categoria;
+    }
+    if (!limpio.actividad && previo.actividad && previo.cuit === limpio.cuit) {
+      limpio.actividad = previo.actividad;
     }
     clientes[idx] = limpio;
   }
@@ -112,6 +132,54 @@ export async function guardarUrlFicha(cuit: string, url: string | undefined): Pr
   if (url) c.url_ficha = url;
   else delete c.url_ficha;
   await escribirClientes(clientes);
+}
+
+/** La guarda el bot cada vez que lee la categoría (y la actividad) en la ficha de Acont. */
+export async function guardarCategoria(cuit: string, valor: string, actividad?: string | null): Promise<void> {
+  const letra = letraCategoria(valor);
+  const act = String(actividad ?? '').trim().slice(0, 40);
+  if (!letra && !act) return;
+  const clientes = await leerClientes();
+  const c = clientes.find((x) => x.cuit === cuit);
+  if (!c || ((!letra || c.categoria === letra) && (!act || c.actividad === act))) return;
+  if (letra) c.categoria = letra;
+  if (act) c.actividad = act;
+  await escribirClientes(clientes);
+}
+
+/**
+ * A los clientes sin categoría les pone la de su último reporte (las
+ * ejecuciones guardan «Categoría X» por cliente). Sirve para los que se
+ * procesaron antes de que el bot la guardara en el cliente.
+ */
+export async function completarCategorias(): Promise<void> {
+  if (!existsSync(CARPETA_EJECUCIONES)) return;
+  const clientes = await leerClientes();
+  if (clientes.every((c) => c.categoria)) return;
+
+  const ultima = new Map<string, string>();
+  const archivos = (await readdir(CARPETA_EJECUCIONES)).filter((n) => n.endsWith('.json')).sort().reverse();
+  for (const n of archivos) {
+    try {
+      const p = JSON.parse(await readFile(join(CARPETA_EJECUCIONES, n), 'utf-8')) as Proceso;
+      for (const r of p.resultados ?? []) {
+        const letra = r.ok ? letraCategoria(r.categoria) : null;
+        if (letra && !ultima.has(r.cuit)) ultima.set(r.cuit, letra);
+      }
+    } catch {
+      // Un archivo roto no impide completar con los demás.
+    }
+  }
+
+  let cambio = false;
+  for (const c of clientes) {
+    const letra = ultima.get(c.cuit);
+    if (!c.categoria && letra) {
+      c.categoria = letra;
+      cambio = true;
+    }
+  }
+  if (cambio) await escribirClientes(clientes);
 }
 
 export async function eliminarCliente(cuit: string): Promise<Cliente[]> {

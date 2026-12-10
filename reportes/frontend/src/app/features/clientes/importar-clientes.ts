@@ -1,47 +1,26 @@
-import { Component, ElementRef, computed, effect, inject, model, signal, untracked, viewChild } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { idDeFicha, leerCorreosAcont } from '@shared/correos-acont';
 import { mensajeDeError } from '../../core/services/api.service';
 import { AvisosService } from '../../core/services/avisos.service';
 import { ClientesStore } from '../../core/services/clientes.store';
-import { Icono } from '../../ui/icono';
 import { leerClientesJson } from './clientes-json';
 
 /**
- * Importar clientes pegando JSON: clientes (formato clientes.json, una lista o
- * uno solo) o la respuesta de Acont con los mails (`correos_clientes`).
+ * «Cargar desde JSON», en el costado de Clientes: clientes (formato
+ * clientes.json, una lista o uno solo) o la respuesta de Acont con los mails
+ * (`correos_clientes`). Muestra lo que detecta mientras se pega.
  */
 @Component({
   selector: 'app-importar-clientes',
-  imports: [Icono],
   templateUrl: './importar-clientes.html',
 })
 export class ImportarClientes {
   private readonly store = inject(ClientesStore);
   private readonly avisos = inject(AvisosService);
-  private readonly dialogo = viewChild.required<ElementRef<HTMLDialogElement>>('dialogo');
 
-  readonly abierto = model(false);
   protected readonly error = signal<string | null>(null);
   protected readonly json = signal('');
   protected readonly importando = signal(false);
-
-  constructor() {
-    effect(() => {
-      const abierto = this.abierto();
-      const d = this.dialogo().nativeElement;
-      untracked(() => {
-        if (abierto && !d.open) {
-          this.error.set(null);
-          d.showModal();
-        }
-        if (!abierto && d.open) d.close();
-      });
-    });
-  }
-
-  protected cerrar() {
-    if (!this.importando()) this.abierto.set(false);
-  }
 
   /** Lo pegado es la respuesta de Acont con los mails (correos_clientes). */
   protected readonly correosPegados = computed(() => {
@@ -95,7 +74,6 @@ export class ImportarClientes {
         ], 'Clientes cargados');
       }
       this.json.set('');
-      this.abierto.set(false);
     } catch (e) {
       this.error.set(mensajeDeError(e));
     } finally {

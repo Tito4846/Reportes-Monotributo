@@ -1,6 +1,7 @@
 import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { CuitPipe, formatearCuit, limpiarCuit } from '../../core/cuit';
+import { CategoriaPipe } from '../../core/categoria';
 import { AvisosService } from '../../core/services/avisos.service';
 import { ClientesStore } from '../../core/services/clientes.store';
 import { ProcesoStore } from '../../core/services/proceso.store';
@@ -27,8 +28,8 @@ const ORDINALES = ['1er', '2do', '3er', '4to', '5to', '6to', '7mo', '8vo', '9no'
  */
 @Component({
   selector: 'app-nuevo-reporte',
-  imports: [Encabezado, Icono, CuitPipe, RouterLink],
-  host: { '(document:keydown.control.enter)': 'generar()' },
+  imports: [Encabezado, Icono, CuitPipe, CategoriaPipe, RouterLink],
+  host: { class: 'nr-pantalla', '(document:keydown.control.enter)': 'generar()' },
   templateUrl: './nuevo-reporte.html',
 })
 export class NuevoReporte {

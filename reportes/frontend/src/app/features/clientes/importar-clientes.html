@@ -1,60 +1,48 @@
-<dialog #dialogo class="modal" (close)="abierto.set(false)" (cancel)="$event.preventDefault(); cerrar()" aria-labelledby="t-importar">
-  <header class="dialogo-cab">
-    
-    <div class="min-w-0 flex-1">
-      <h2 id="t-importar">Importar clientes</h2>
-      <p>Pegá el JSON. Si un CUIT ya está en la lista, se actualiza.</p>
+<section class="card cl-json" aria-labelledby="t-importar">
+  <header class="cl-json-cab">
+    <span class="cl-json-icono" aria-hidden="true">{{ '{ }' }}</span>
+    <div class="min-w-0">
+      <h2 id="t-importar">Cargar desde JSON</h2>
+      <p>Pegá uno o varios clientes, tu <code>clientes.json</code> anterior o la respuesta de Acont con los mails.</p>
     </div>
-    <button type="button" class="btn-icono" (click)="cerrar()" [disabled]="importando()" aria-label="Cerrar">
-      <app-icono nombre="cerrar" [tam]="18" />
-    </button>
   </header>
 
-  <div class="dialogo-cuerpo !pt-4">
-    <label class="campo">
-      <span class="campo-etiqueta">Pegá uno o varios clientes</span>
-      <textarea class="input mono !text-[0.78rem]" rows="7" autofocus spellcheck="false" autocomplete="off"
-        placeholder='{"clientes": [{"nombre": "Pérez, Juan", "cuit": "20123456789", "email": "juan@mail.com"}]}'
-        [value]="json()" (input)="json.set($any($event.target).value)" [disabled]="importando()"></textarea>
-      <span class="campo-ayuda">Sirve tu <code>clientes.json</code> anterior, una lista o la respuesta de Acont con los mails (<code>correos_clientes</code>).</span>
-    </label>
+  <textarea class="cl-json-texto" rows="5" spellcheck="false" autocomplete="off"
+    placeholder='{"clientes": [{"nombre": "Pérez, Juan", "cuit": "20123456789", "email": "juan@mail.com"}]}'
+    aria-label="JSON de clientes" aria-describedby="cl-json-estado"
+    [value]="json()" (input)="json.set($any($event.target).value)" [disabled]="importando()"></textarea>
 
-    <div aria-live="polite">
-      @if (correosPegados(); as cp) {
-        <div class="alerta alerta-info">
-          <span>Mails de Acont: <b>{{ cp.total }}</b> fichas · <b>{{ cp.coinciden }}</b> coinciden con tus clientes.</span>
-        </div>
-      } @else if (lecturaJson(); as l) {
-        @if (l.error) {
-          <div class="alerta alerta-error"><span>{{ l.error }}</span></div>
-        } @else {
-          <div class="rounded-xl border border-[var(--color-borde)] p-3">
-            <span class="campo-etiqueta mb-2 block">Se detectaron {{ l.clientes.length }}</span>
-            <ul class="cl-json-detectados">
-              @for (c of l.clientes; track c.cuit) {
-                <li>
-                  <span class="min-w-0 flex-1 truncate" [title]="c.nombre">{{ c.nombre }}</span>
-                  <span class="pill" [class.pill-marca]="!c.existe" [class.pill-aviso]="c.existe">{{ c.existe ? 'Se actualiza' : 'Nuevo' }}</span>
-                </li>
-              }
-            </ul>
-          </div>
-        }
+  <div id="cl-json-estado" class="cl-json-estado" aria-live="polite">
+    @if (correosPegados(); as cp) {
+      <span>Mails de Acont: <b>{{ cp.total }}</b> fichas · <b>{{ cp.coinciden }}</b> coinciden con tus clientes.</span>
+    } @else if (lecturaJson(); as l) {
+      @if (l.error) {
+        <span class="cl-json-mal">{{ l.error }}</span>
+      } @else {
+        <ul class="cl-json-detectados">
+          @for (c of l.clientes; track c.cuit) {
+            <li>
+              <span class="min-w-0 flex-1 truncate" [title]="c.nombre">{{ c.nombre }}</span>
+              <span class="pill" [class.pill-marca]="!c.existe" [class.pill-aviso]="c.existe">{{ c.existe ? 'Se actualiza' : 'Nuevo' }}</span>
+            </li>
+          }
+        </ul>
       }
-    </div>
-
-    @if (error(); as e) {
-      <div class="alerta alerta-error" role="alert"><div><strong class="block">No se pudo</strong>{{ e }}</div></div>
+    } @else {
+      <span class="tenue">Si un CUIT ya está en la lista, se actualizan sus datos.</span>
     }
   </div>
-  <footer class="dialogo-pie">
+
+  @if (error(); as e) {
+    <div class="alerta alerta-error" role="alert"><div><strong class="block">No se pudo</strong>{{ e }}</div></div>
+  }
+
+  <div class="cl-json-pie">
     @if (json()) {
-      <button type="button" class="btn btn-fantasma btn-sm" (click)="json.set('')" [disabled]="importando()">Limpiar</button>
+      <button type="button" class="btn btn-fantasma btn-sm" (click)="json.set(''); error.set(null)" [disabled]="importando()">Limpiar</button>
     }
-    <span class="flex-1"></span>
-    <button type="button" class="btn btn-secundario" (click)="cerrar()">Cancelar</button>
     <button type="button" class="btn btn-primario" (click)="importarJson()" [disabled]="(!lecturaJson()?.clientes?.length && !correosPegados()) || importando()">
       @if (importando()) { <span class="girador"></span> Guardando… } @else { {{ textoCargar() }} }
     </button>
-  </footer>
-</dialog>
+  </div>
+</section>

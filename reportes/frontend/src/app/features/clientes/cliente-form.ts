@@ -1,4 +1,5 @@
 import { Component, ElementRef, effect, inject, input, model, output, signal, untracked, viewChild } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { Icono } from '../../ui/icono';
 import { Avatar } from '../../ui/avatar';
 import { formatearCuit, limpiarCuit } from '../../core/cuit';
@@ -7,12 +8,13 @@ import { ClientesStore } from '../../core/services/clientes.store';
 import type { Cliente } from '@shared/models';
 
 /**
- * Alta y edición de un cliente, en un panel que se abre desde la derecha.
+ * Alta y edición de un cliente: en el panel de la derecha de Clientes (`enPanel`)
+ * o, en pantallas angostas, en un panel que se abre desde el costado.
  * Solo pide nombre, CUIT y mail: la ficha de Acont la encuentra el bot por CUIT.
  */
 @Component({
   selector: 'app-cliente-form',
-  imports: [Icono, Avatar],
+  imports: [NgTemplateOutlet, Icono, Avatar],
   templateUrl: './cliente-form.html',
 })
 export class ClienteForm {
@@ -22,6 +24,8 @@ export class ClienteForm {
   readonly abierto = model(false);
   /** null = cliente nuevo. */
   readonly cliente = input<Cliente | null>(null);
+  /** Se muestra dentro de la página (panel de la derecha) en vez de en una ventana. */
+  readonly enPanel = input(false);
   readonly guardado = output<string>();
 
   protected readonly nombre = signal('');

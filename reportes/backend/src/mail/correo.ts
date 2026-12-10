@@ -72,15 +72,15 @@ export function armarHtml(d: DatosCorreo, cids: ReturnType<typeof nuevosCids>): 
 
   html += `
         <br>
-        <img src="cid:${cids.estado}" style="display: block; max-width: 100%;">
+        <img src="cid:${cids.estado}" style="display: block; width: 100%; max-width: 1100px; height: auto;">
         <br>
-        <img src="cid:${cids.grafico}" style="display: block; max-width: 100%;">
+        <img src="cid:${cids.grafico}" style="display: block; width: 100%; max-width: 1100px; height: auto;">
   `;
 
   if (d.deuda && d.conImagenDeuda) {
     html += `
         <br><p>Adicionalmente, le informamos que registra una deuda de <strong>${escapar(d.deuda)}</strong> correspondiente a los períodos detallados a continuación:</p>
-        <img src="cid:${cids.deuda}" style="display: block; max-width: 100%;">
+        <img src="cid:${cids.deuda}" style="display: block; width: 100%; max-width: 1100px; height: auto;">
     `;
   } else if (d.deuda) {
     html += `
