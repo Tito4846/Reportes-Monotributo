@@ -1,0 +1,11 @@
+﻿node_modules/
+.angular/
+dist/
+reportes/.angular/
+reportes/dist/
+reportes/data/Perfil_Bot/
+reportes/data/ejecuciones/
+reportes/data/salida/
+reportes/data/clientes.json
+reportes/data/correos_acont.json
+.env

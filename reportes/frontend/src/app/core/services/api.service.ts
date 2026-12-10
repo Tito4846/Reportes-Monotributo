@@ -71,6 +71,28 @@ export class ApiService {
     return this.http.get<MailParaGmail>(`/api/ejecuciones/${encodeURIComponent(id)}/mail/${encodeURIComponent(cuit)}`);
   }
 
+  cancelarProceso() {
+    return this.http.post<Proceso>('/api/proceso/cancelar', {});
+  }
+
+  /** Sube el JSON de credenciales OAuth de Google Cloud. */
+  credencialesGmail(json: unknown) {
+    return this.http.post<{ ok: boolean }>('/api/gmail/credenciales', json);
+  }
+
+  /** Gmail API: ¿hay credenciales y cuenta conectada? */
+  estadoGmail() {
+    return this.http.get<{ configurado: boolean; conectado: boolean; cuenta: string | null }>('/api/gmail/estado');
+  }
+
+  /** Sube el mail del cliente a Borradores de Gmail (Gmail API). */
+  borradorGmail(id: string, cuit: string) {
+    return this.http.post<{ id: string; url: string }>(
+      `/api/ejecuciones/${encodeURIComponent(id)}/borrador/${encodeURIComponent(cuit)}`,
+      {},
+    );
+  }
+
   /** El servidor (en esta PC) aprieta Ctrl+V en Gmail cuando se abre. */
   pegarMail() {
     return this.http.post<void>('/api/mail/pegar', {});

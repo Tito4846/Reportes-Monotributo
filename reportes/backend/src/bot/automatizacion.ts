@@ -15,7 +15,8 @@ import {
 } from '../config';
 import { guardarCategoria, guardarUrlFicha } from '../datos/clientes.store';
 import { guardarEjecucion, type DatosMail } from '../datos/ejecuciones';
-import { leerDeuda, leerSemestres, leerSituacion, type DatosGrafico } from './ficha-texto';
+import { gmailUsuario } from '../datos/ajustes';
+import { leerDeuda, leerSemestres, leerSituacion, montoANumero, type DatosGrafico } from './ficha-texto';
 import { htmlDeuda, htmlGrafico, htmlSituacion, renderizarPaneles } from './paneles';
 import { armarEml, armarHtml, mesEspanol, nuevosCids, type ImagenInline } from '../mail/correo';
 import type { ArchivoReporte, Cliente, Proceso, ResultadoCliente } from '@shared/models';
@@ -468,6 +469,58 @@ async function guardarDiagnosticoDeuda(page: Page, rutaPng: string): Promise<str
   return ok ? png : null;
 }
 
+/**
+ * Deja la «Facturación acumulada» en «Publicada»: toca el texto «Publicada» del
+ * interruptor (selecciona, no alterna). Si no está, guarda un diagnóstico.
+ */
+async function asegurarPublicada(page: Page, carpetaCliente: string): Promise<void> {
+  const ok = await ignorar(() =>
+    page.evaluate(() => {
+      const els = Array.from(document.querySelectorAll<HTMLElement>('span, label, button, a, div'));
+      const pub = els.find((e) => /^\s*publicada\s*$/i.test(e.innerText ?? '') && e.children.length === 0);
+      if (!pub) return false;
+      pub.click();
+      // Si el interruptor es un checkbox, «Publicada» es el lado izquierdo (sin tildar).
+      const caja = pub.parentElement?.querySelector<HTMLInputElement>('input[type=checkbox]');
+      if (caja?.checked) caja.click();
+      return true;
+    }),
+  );
+  await esperar(page, 1200);
+  if (!ok) {
+    log('⚠ No encontré el interruptor «Publicada». Guardé situacion_diagnostico.html.');
+    await ignorar(async () =>
+      writeFile(join(carpetaCliente, 'situacion_diagnostico.html'), await page.locator('#area_exportar_reporte').evaluate((n) => n.outerHTML), 'utf-8'),
+    );
+  }
+}
+
+/** Cuánto está llena la barra de «Facturación acumulada» de Acont (0 a 1), tal como se ve. */
+async function leerBarraFacturacion(page: Page): Promise<number | null> {
+  return (
+    (await ignorar(() =>
+      page.evaluate(() => {
+        const titulos = Array.from(document.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,p,span,div'));
+        const t = titulos.find((e) => e.children.length === 0 && /^\s*facturaci[oó]n acumulada\s*$/i.test(e.innerText ?? ''));
+        let card: HTMLElement | null = t ?? null;
+        while (card && !/acumulado/i.test(card.innerText ?? '')) card = card.parentElement;
+        if (!card) return null;
+        for (const el of Array.from(card.querySelectorAll<HTMLElement>('*'))) {
+          const r = el.getBoundingClientRect();
+          const padre = el.parentElement?.getBoundingClientRect();
+          if (!padre || r.height < 3 || r.height > 24 || padre.width < 100) continue;
+          const fondo = getComputedStyle(el).backgroundColor;
+          if (!fondo || fondo === 'rgba(0, 0, 0, 0)' || fondo === 'transparent') continue;
+          if (r.width >= padre.width - 1 && el.children.length) continue; // la pista, no el relleno
+          if (Math.abs(padre.height - r.height) > 4) continue;
+          return Math.min(1, Math.max(0, r.width / padre.width));
+        }
+        return null;
+      }),
+    )) ?? null
+  );
+}
+
 /** Cuántos meses muestra ahora el gráfico de facturación (el Chart.js con «Emitida» de más meses). */
 async function mesesDelGrafico(page: Page): Promise<number> {
   return (
@@ -490,6 +543,12 @@ async function mesesDelGrafico(page: Page): Promise<number> {
  */
 async function elegirAnual(page: Page, carpetaCliente: string): Promise<void> {
   if ((await mesesDelGrafico(page)) >= 12) return;
+  // La función de Acont del botón «Anual» (btn_graph_3), varias veces por si tarda.
+  for (let i = 0; i < 3; i++) {
+    await ignorar(() => page.evaluate('crear_grafico_v2(3)'));
+    await esperar(page, 1500 + i * 1000);
+    if ((await mesesDelGrafico(page)) >= 12) return;
+  }
 
   // Marca los candidatos dentro de la página: primero los del área del gráfico, después el resto.
   const total =
@@ -588,6 +647,8 @@ interface TextosFicha {
   textoGrafico: string;
   mensual: Pick<DatosGrafico, 'meses' | 'series'>;
   textoComposicion: string;
+  limites: Record<string, number>;
+  barraPublicada: number | null;
 }
 
 async function armarPaneles(
@@ -604,7 +665,7 @@ async function armarPaneles(
 
   const sit = leerSituacion(t.textoSituacion);
   if (sit.facturacion.acumulado || sit.pagos.estado) {
-    trabajos.push({ archivo: 'estado', html: htmlSituacion(sit, enc), ruta: temporal('estado') });
+    trabajos.push({ archivo: 'estado', html: htmlSituacion(sit, enc, t.limites, t.barraPublicada), ruta: temporal('estado') });
   } else faltan.push('situación');
 
   const graf: DatosGrafico = { semestres: leerSemestres(t.textoGrafico), ...t.mensual };
@@ -648,6 +709,8 @@ async function procesarCliente(cliente: Cliente, carpetaBase: string, page: Page
   let riesgoStr = '[Riesgo no definido]';
   let textoMargen = '';
   let valFacturado = 0;
+  /** Tope de facturación de cada categoría (tabla «+ Info Categorías»), para la barra. */
+  const limites: Record<string, number> = {};
   let deuda: string | null = null;
   /** Cosas que no salieron pero no impiden el reporte. */
   const avisos: string[] = [];
@@ -696,6 +759,13 @@ async function procesarCliente(cliente: Cliente, carpetaBase: string, page: Page
     await btnInfo.click();
     await page.locator('#tabla_categorias_exportar').waitFor({ state: 'attached', timeout: 5000 });
 
+    for (const f of await page.locator('#tabla_categorias_exportar tr').all()) {
+      const celdas = await f.locator('td').allTextContents();
+      const letra = (celdas[0] ?? '').trim().toUpperCase();
+      const tope = montoANumero((celdas[1] ?? '').trim());
+      if (/^[A-K]$/.test(letra) && tope != null) limites[letra] = tope;
+    }
+
     const letraSola = categoriaStr.replace('Categoría', '').trim();
     const fila = page
       .locator(`#tabla_categorias_exportar tr:has(td:text-is('${letraSola}'))`)
@@ -727,9 +797,8 @@ async function procesarCliente(cliente: Cliente, carpetaBase: string, page: Page
     await esperar(page, 1000);
   });
 
-  // CAPTURA 1: ESTADO
-  await page.locator('#slider_new_round_proyecccion').click({ force: true });
-  await esperar(page, 1000);
+  // CAPTURA 1: ESTADO — siempre en «Publicada» (nunca «Proyectada»).
+  await asegurarPublicada(page, carpetaCliente);
   await ignorar(() =>
     page.locator('#imprimir_reporte').evaluate((n) => ((n as HTMLElement).style.display = 'none')),
   );
@@ -737,16 +806,14 @@ async function procesarCliente(cliente: Cliente, carpetaBase: string, page: Page
   await areaExportar.waitFor({ state: 'attached' });
   await areaExportar.screenshot({ path: ruta('estado') });
   const textoSituacion = (await ignorar(() => areaExportar.innerText())) ?? '';
+  const barraPublicada = await leerBarraFacturacion(page);
 
-  // CAPTURA 2: GRÁFICO
-  await page.locator('#slider_new_round_analisis').click({ force: true });
-  await esperar(page, 1000);
-  await ignorar(async () => {
-    await page.locator('#btn_graph_3').click({ force: true });
-    await esperar(page, 1000);
-    await page.locator("text='Por Fecha'").first().click({ force: true });
-    await esperar(page, 1500);
-  });
+  // CAPTURA 2: GRÁFICO — «Por Fecha» primero y después «Anual» (al revés vuelve al semestre).
+  await ignorar(() => page.locator('#pestana_facturacion').click({ timeout: 3000 }));
+  await ignorar(() => page.evaluate('seleccionarAnalisisGrafico(false)'));
+  await esperar(page, 1500);
+  await ignorar(() => page.evaluate('crear_grafico_v2(3)'));
+  await esperar(page, 1500);
   // Siempre el año completo: Acont abre el gráfico en el semestre actual.
   await elegirAnual(page, carpetaCliente);
   const areaGrafico = page.locator('#area_graficos_h');
@@ -771,11 +838,11 @@ async function procesarCliente(cliente: Cliente, carpetaBase: string, page: Page
 
   // PANELES PROPIOS: la misma información dibujada por nosotros. Reemplazan a
   // las capturas de Acont; si algo no se pudo leer, queda la captura.
-  await armarPaneles(page, cliente, ruta, { textoSituacion, textoGrafico, mensual, textoComposicion }, avisos);
+  await armarPaneles(page, cliente, ruta, { textoSituacion, textoGrafico, mensual, textoComposicion, limites, barraPublicada }, avisos);
 
   // ARMADO DEL MAIL (.eml, se abre como borrador en Outlook)
   let emailDestino = (cliente.email ?? '').trim();
-  if (!emailDestino || !emailDestino.includes('@')) emailDestino = EMAIL_ESTUDIO;
+  if (!emailDestino || !emailDestino.includes('@')) emailDestino = gmailUsuario() || EMAIL_ESTUDIO;
 
   const cids = nuevosCids();
   const html = armarHtml(
@@ -804,7 +871,7 @@ async function procesarCliente(cliente: Cliente, carpetaBase: string, page: Page
   }
 
   const eml = armarEml({
-    de: EMAIL_ESTUDIO,
+    de: gmailUsuario(),
     para: emailDestino,
     cc: EMAIL_CC,
     asunto: `Reporte del estado del monotributo ${mesEspanol()} - ${cliente.nombre}`,
@@ -815,7 +882,7 @@ async function procesarCliente(cliente: Cliente, carpetaBase: string, page: Page
 
   const asunto = `Reporte del estado del monotributo ${mesEspanol()} - ${cliente.nombre}`;
   const datosMail: DatosMail = {
-    de: EMAIL_ESTUDIO,
+    de: gmailUsuario(),
     para: emailDestino,
     cc: EMAIL_CC,
     asunto,
@@ -872,10 +939,22 @@ async function persistir() {
  * Inicia el procesamiento en segundo plano. Devuelve enseguida; el frontend
  * consulta el avance con GET /api/proceso.
  */
+let cancelado = false;
+let contextoActual: { close(): Promise<void> } | null = null;
+
+/** Frena el reporte en curso: cierra el Chrome del bot y no sigue con los demás clientes. */
+export async function cancelarProceso(): Promise<void> {
+  if (proceso.estado !== 'corriendo') throw new Error('No hay ningún reporte en curso.');
+  cancelado = true;
+  log('Cancelando el reporte...');
+  await ignorar(() => contextoActual!.close());
+}
+
 export function iniciarProceso(opts: OpcionesProceso): void {
   if (proceso.estado === 'corriendo') {
     throw new Error('Ya hay un procesamiento en curso.');
   }
+  cancelado = false;
 
   Object.assign(proceso, {
     id: nuevoId(),
@@ -911,6 +990,7 @@ async function ejecutar(opts: OpcionesProceso) {
     });
     // tsx (esbuild con keepNames) envuelve las funciones con `__name(...)`; las que mandamos a
     // page.evaluate corren dentro de Chrome, donde ese helper no existe. Lo definimos en cada página.
+    contextoActual = contexto;
     await contexto.addInitScript('globalThis.__name = globalThis.__name || ((fn) => fn);');
 
     try {
@@ -922,6 +1002,7 @@ async function ejecutar(opts: OpcionesProceso) {
       await iniciarSesion(page, opts.cuitEstudio, opts.password);
 
       for (const cliente of opts.clientes) {
+        if (cancelado) break;
         proceso.actual = cliente.nombre;
         log(`Procesando ${cliente.nombre} (${cliente.cuit})...`);
         try {
@@ -929,6 +1010,7 @@ async function ejecutar(opts: OpcionesProceso) {
           proceso.resultados.push(r);
           log(r.avisos ? `✔ Reporte listo para ${cliente.nombre} (con avisos)` : `✔ Reporte listo para ${cliente.nombre}`);
         } catch (e) {
+          if (cancelado) break;
           const msg = (e as Error).message;
           proceso.resultados.push({ cuit: cliente.cuit, nombre: cliente.nombre, ok: false, error: msg });
           log(`✖ Error con ${cliente.nombre}: ${msg}`);
@@ -942,10 +1024,20 @@ async function ejecutar(opts: OpcionesProceso) {
     }
 
     const ok = proceso.resultados.filter((r) => r.ok).length;
+    if (cancelado) {
+      log(`⏹ Reporte cancelado: ${ok} de ${proceso.total} reporte(s) alcanzaron a generarse.`);
+      proceso.estado = 'cancelado';
+      return;
+    }
     log(`Proceso terminado: ${ok} de ${proceso.total} reporte(s) generados.`);
     proceso.estado = 'terminado';
   } catch (e) {
     const msg = (e as Error).message;
+    if (cancelado) {
+      log('⏹ Reporte cancelado.');
+      proceso.estado = 'cancelado';
+      return;
+    }
     log(
       /Executable doesn't exist|channel/i.test(msg)
         ? 'No se pudo abrir Google Chrome: instalalo y volvé a intentar.'

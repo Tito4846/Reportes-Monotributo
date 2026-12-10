@@ -189,7 +189,7 @@ const pct = (x: number) => `${Math.round(acotar(x) * 1000) / 10}%`;
 // Panel 1: Situación
 // ---------------------------------------------------------------------------
 
-export function htmlSituacion(d: DatosSituacion, e: Encabezado): string {
+export function htmlSituacion(d: DatosSituacion, e: Encabezado, limites: Record<string, number> = {}, barraAcont: number | null = null): string {
   const p = d.pagos;
   const f = d.facturacion;
   const r = d.recategorizacion;
@@ -210,19 +210,25 @@ export function htmlSituacion(d: DatosSituacion, e: Encabezado): string {
     ${p.actualizada ? `<div class="s-fila"><span>Actualizada</span><b>${esc(p.actualizada)}</b></div>` : ''}
   </div>`;
 
-  // Barra: cuánto del límite de la categoría según facturación ya se usó.
+  // Barra (como «Publicada» en Acont): avance dentro de la categoría según
+  // facturación, entre el tope de la anterior y el de esa categoría. «Excede la C»
+  // habla de la categoría actual, no de esta barra: no la llena.
   const acum = montoANumero(f.acumulado);
   const resta = montoANumero(f.aunPuede?.monto ?? null);
-  const excedida = !!f.excedido || /exced/i.test(f.etiqueta ?? '');
-  // Como Acont: la barra muestra el «7 % de la D» de la etiqueta (avance dentro de esa categoría).
   const porcentaje = /(\d+(?:[.,]\d+)?)\s*%/.exec(f.etiqueta ?? '');
-  const uso = porcentaje
+  const techo = (f.categoria && limites[f.categoria.toUpperCase()]) || (acum != null && resta != null ? acum + resta : null);
+  const piso = f.anterior ? limites[f.anterior.toUpperCase()] ?? null : f.categoria?.toUpperCase() === 'A' ? 0 : null;
+  const uso = barraAcont != null
+    ? barraAcont
+    : porcentaje
     ? Number(porcentaje[1].replace(',', '.')) / 100
-    : excedida
-      ? 1
-      : acum != null && resta != null && acum + resta > 0
-        ? acum / (acum + resta)
+    : acum != null && techo != null && piso != null && techo > piso
+      ? (acum - piso) / (techo - piso)
+      : acum != null && techo
+        ? acum / techo
         : null;
+  // Rojo solo si lo facturado ya pasó el tope de la categoría de la barra.
+  const excedida = barraAcont == null && acum != null && techo != null && acum > techo;
   const analisis = [
     f.aunPuede ? `Aún se puede facturar <b>${esc(f.aunPuede.monto)}</b> antes de pasar el límite de la <b>Cat. ${esc(f.aunPuede.categoria)}</b>.` : '',
     f.excedido

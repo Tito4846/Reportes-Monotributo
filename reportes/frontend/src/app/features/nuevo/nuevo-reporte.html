@@ -170,6 +170,15 @@
           </span>
           <span class="campo-ayuda">No se guarda: solo se usa para entrar.</span>
         </label>
+        <label class="campo">
+          <span class="campo-etiqueta">Tu Gmail</span>
+          <span class="input-grupo">
+            <input #campoGmail class="input" type="email" autocomplete="email" [value]="gmail()"
+              (input)="gmail.set($any($event.target).value)" placeholder="tu.nombre@gmail.com"
+              [attr.aria-invalid]="intentado() && !gmailValido()" />
+          </span>
+          <span class="campo-ayuda">Los mails salen de esta cuenta y quedan en sus Borradores.</span>
+        </label>
       </div>
     </section>
 

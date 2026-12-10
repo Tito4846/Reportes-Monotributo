@@ -116,7 +116,7 @@ export function armarEml(opts: {
   partes.push(
     'X-Unsent: 1',
     `Date: ${new Date().toUTCString()}`,
-    `From: ${opts.de}`,
+    ...(opts.de ? [`From: ${opts.de}`] : []),
     `To: ${opts.para}`,
     `Cc: ${opts.cc}`,
     `Subject: ${encabezadoUtf8(opts.asunto)}`,

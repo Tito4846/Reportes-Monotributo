@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { gmailUsuario } from './ajustes';
 import { ARCHIVO_DATOS_MAIL, ARCHIVOS_REPORTE, CARPETA_EJECUCIONES, CARPETA_SALIDA_DEFAULT, EMAIL_ESTUDIO } from '../config';
 import type { ArchivoReporte, MailParaGmail, Proceso, ResumenEjecucion } from '@shared/models';
 
@@ -116,7 +117,7 @@ export async function mailParaGmail(p: Proceso, cuit: string): Promise<MailParaG
   const estilo = /<body[^>]*style="([^"]*)"/i.exec(html)?.[1] ?? '';
 
   return {
-    cuenta: datos.de || EMAIL_ESTUDIO,
+    cuenta: datos.de || gmailUsuario(),
     para: datos.para,
     cc: datos.cc,
     asunto: datos.asunto,

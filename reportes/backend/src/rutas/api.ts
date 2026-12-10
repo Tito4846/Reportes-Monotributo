@@ -1,9 +1,10 @@
 import express, { type Request, type Response } from 'express';
-import { CARPETA_SALIDA_DEFAULT, EMAIL_ESTUDIO } from '../config';
+import { CARPETA_SALIDA_DEFAULT } from '../config';
+import { gmailUsuario, guardarGmail } from '../datos/ajustes';
 import { chromeInstalado } from '../sistema';
 import { aplicarCorreosAcont, eliminarCliente, guardarCliente, importarClientes, leerClientes } from '../datos/clientes.store';
 import { leerCorreosAcont } from '@shared/correos-acont';
-import { estadoProceso, iniciarProceso } from '../bot/automatizacion';
+import { cancelarProceso, estadoProceso, iniciarProceso } from '../bot/automatizacion';
 import {
   corregirInterrumpida,
   eliminarEjecucion,
@@ -13,6 +14,9 @@ import {
   rutaArchivo,
 } from '../datos/ejecuciones';
 import { pegadoDisponible, pegarEnGmail } from '../mail/pegado';
+import { readFile } from 'node:fs/promises';
+import { crearBorradorConChrome } from '../mail/gmail-chrome';
+import { guardarCredenciales, completarConexionGmail, crearBorrador, desconectarGmail, estadoGmail, urlConexionGmail } from '../mail/gmail-api';
 import {
   EJEMPLO_DEUDA,
   EJEMPLO_ENCABEZADO,
@@ -36,7 +40,7 @@ api.get('/estado', (_req, res) => {
   const estado: EstadoSistema = {
     chrome: chromeInstalado(),
     carpetaSalida: CARPETA_SALIDA_DEFAULT,
-    cuentaGmail: EMAIL_ESTUDIO,
+    cuentaGmail: gmailUsuario(),
     pegadoAutomatico: pegadoDisponible(),
   };
   res.json(estado);
@@ -83,6 +87,8 @@ api.get('/proceso', (_req, res) => {
   res.json(estadoProceso());
 });
 
+api.post('/proceso/cancelar', manejar(async (_req, res) => { await cancelarProceso(); return res.json(estadoProceso()); }));
+
 api.post(
   '/proceso',
   manejar(async (req, res) => {
@@ -90,6 +96,7 @@ api.post(
     if (!body?.cuitEstudio || !body?.password) {
       return res.status(400).json({ error: 'Completá el CUIT del estudio y la contraseña de Acont.' });
     }
+    if (body.gmail?.trim()) guardarGmail(body.gmail);
     const todos = await leerClientes();
     const seleccionados = todos.filter((c) => body.cuits?.includes(c.cuit));
     if (!seleccionados.length) {
@@ -157,6 +164,51 @@ api.get(
 );
 
 // ---------- Gmail ----------
+
+/** Gmail API: si hay credenciales y la cuenta está conectada, el mail sube como borrador. */
+api.get('/gmail/estado', manejar(async (_req, res) => res.json(await estadoGmail())));
+
+api.get(
+  '/gmail/conectar',
+  manejar(async (_req, res) => res.redirect(await urlConexionGmail(gmailUsuario()))),
+);
+
+api.get('/gmail/callback', async (req, res) => {
+  const codigo = String(req.query['code'] ?? '');
+  try {
+    if (!codigo) throw new Error(String(req.query['error'] ?? 'Google no devolvió el código.'));
+    await completarConexionGmail(codigo);
+    res.type('html').send('<p style="font-family:sans-serif">Gmail conectado. Ya podés cerrar esta pestaña.</p><script>setTimeout(()=>window.close(),1500)</script>');
+  } catch (e) {
+    res.status(400).type('text').send(`No se pudo conectar Gmail: ${(e as Error).message}`);
+  }
+});
+
+api.post('/gmail/credenciales', manejar(async (req, res) => { await guardarCredenciales(req.body); return res.json({ ok: true }); }));
+
+/** Guarda el Gmail del usuario (desde Nuevo reporte). */
+api.put('/gmail/cuenta', manejar(async (req, res) => { guardarGmail(String(req.body?.gmail ?? '')); return res.json({ cuenta: gmailUsuario() }); }));
+
+api.post('/gmail/desconectar', manejar(async (_req, res) => { await desconectarGmail(); return res.json(await estadoGmail()); }));
+
+/** Sube el reporte.eml del cliente a Borradores de Gmail. */
+api.post(
+  '/ejecuciones/:id/borrador/:cuit',
+  manejar(async (req, res) => {
+    const p = await buscarEjecucion(String(req.params['id']));
+    const cuit = String(req.params['cuit']);
+    // Con la Gmail API conectada se usa la API; si no, el Chrome del bot (sin configurar nada).
+    if ((await estadoGmail()).conectado) {
+      const ruta = p && rutaArchivo(p, cuit, 'mail');
+      if (!ruta) return res.status(404).json({ error: 'El mail de ese cliente no está.' });
+      return res.json(await crearBorrador(await readFile(ruta, 'utf-8')));
+    }
+    const mail = p && (await mailParaGmail(p, cuit));
+    if (!mail) return res.status(404).json({ error: 'El mail de ese cliente no está.' });
+    await crearBorradorConChrome(mail, () => estadoProceso().estado === 'corriendo');
+    return res.json({ id: '', url: '' });
+  }),
+);
 
 /**
  * Aprieta Ctrl+V en Gmail cuando se abre (el mail ya está copiado). Solo con

@@ -51,7 +51,7 @@ export interface ResultadoCliente {
   error?: string;
 }
 
-export type EstadoProceso = 'inactivo' | 'corriendo' | 'terminado' | 'error';
+export type EstadoProceso = 'inactivo' | 'corriendo' | 'terminado' | 'error' | 'cancelado';
 
 export interface Proceso {
   /** Id de la ejecución (fecha y hora); null si todavía no hubo ninguna. */
@@ -70,6 +70,8 @@ export interface SolicitudProceso {
   cuitEstudio: string;
   password: string;
   cuits: string[];
+  /** Gmail del usuario: remitente y cuenta de los borradores. */
+  gmail?: string;
 }
 
 export interface ResultadoImportacion {

@@ -1,4 +1,4 @@
-import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { CuitPipe, formatearCuit, limpiarCuit } from '../../core/cuit';
 import { CategoriaPipe } from '../../core/categoria';
@@ -40,9 +40,13 @@ export class NuevoReporte {
 
   private readonly campoCuit = viewChild<ElementRef<HTMLInputElement>>('campoCuit');
   private readonly campoClave = viewChild<ElementRef<HTMLInputElement>>('campoClave');
+  private readonly campoGmail = viewChild<ElementRef<HTMLInputElement>>('campoGmail');
 
   protected readonly cuitEstudio = signal('');
   protected readonly password = signal('');
+  /** Tu Gmail: de ahí sale el mail y ahí quedan los borradores (se guarda en el servidor). */
+  protected readonly gmail = signal('');
+  protected readonly gmailValido = computed(() => /^[^@\s,]+@[^@\s,]+\.[^@\s,]+$/.test(this.gmail().trim()));
   protected readonly verClave = signal(false);
   protected readonly busqueda = signal('');
   protected readonly intentado = signal(false);
@@ -71,10 +75,11 @@ export class NuevoReporte {
   protected readonly cuitValido = computed(() => limpiarCuit(this.cuitEstudio()).length === 11);
 
   protected readonly faltan = computed(() => {
-    const f: { texto: string; a: 'cuit' | 'clave' | 'clientes' }[] = [];
+    const f: { texto: string; a: 'cuit' | 'clave' | 'clientes' | 'gmail' }[] = [];
     if (!this.elegidos().length) f.push({ texto: 'elegir clientes', a: 'clientes' });
     if (!this.cuitValido()) f.push({ texto: 'CUIT del estudio', a: 'cuit' });
     if (!this.password()) f.push({ texto: 'contraseña de Acont', a: 'clave' });
+    if (!this.gmailValido()) f.push({ texto: 'tu Gmail', a: 'gmail' });
     return f;
   });
 
@@ -85,6 +90,7 @@ export class NuevoReporte {
       { a: 'clientes' as const, listo: n > 0, texto: n ? `${n} ${n === 1 ? 'cliente elegido' : 'clientes elegidos'}` : 'Elegir los clientes' },
       { a: 'cuit' as const, listo: this.cuitValido(), texto: this.cuitValido() ? 'CUIT del estudio' : 'Completar el CUIT del estudio' },
       { a: 'clave' as const, listo: !!this.password(), texto: this.password() ? 'Contraseña de Acont' : 'Ingresar la contraseña de Acont' },
+      { a: 'gmail' as const, listo: this.gmailValido(), texto: this.gmailValido() ? 'Tu Gmail' : 'Completar tu Gmail' },
     ];
   });
 
@@ -101,6 +107,11 @@ export class NuevoReporte {
   });
 
   constructor() {
+    // El Gmail guardado en el servidor (GET /api/estado → cuentaGmail).
+    effect(() => {
+      const c = this.proc.sistema()?.cuentaGmail;
+      if (c && !this.gmail()) untracked(() => this.gmail.set(c));
+    });
     try {
       const r = JSON.parse(localStorage.getItem(CLAVE_RECORDADO) ?? 'null') as Recordado | null;
       if (r) {
@@ -171,7 +182,8 @@ export class NuevoReporte {
     if (this.cuitValido()) this.cuitEstudio.set(formatearCuit(limpiarCuit(this.cuitEstudio())));
   }
 
-  protected irA(a: 'cuit' | 'clave' | 'clientes') {
+  protected irA(a: 'cuit' | 'clave' | 'clientes' | 'gmail') {
+    if (a === 'gmail') return this.campoGmail()?.nativeElement.focus();
     if (a === 'cuit') this.campoCuit()?.nativeElement.focus();
     else if (a === 'clave') this.campoClave()?.nativeElement.focus();
     else document.querySelector<HTMLInputElement>('input[aria-label="Buscar cliente"]')?.focus();
@@ -189,7 +201,7 @@ export class NuevoReporte {
     const cuitEstudio = limpiarCuit(this.cuitEstudio());
     this.enviando.set(true);
     try {
-      const id = await this.proc.iniciar({ cuitEstudio, password: this.password(), cuits });
+      const id = await this.proc.iniciar({ cuitEstudio, password: this.password(), cuits, gmail: this.gmail().trim() });
       localStorage.setItem(CLAVE_RECORDADO, JSON.stringify({ cuits, cuitEstudio, fecha: new Date().toISOString() } satisfies Recordado));
       this.avisos.cerrar();
       await this.router.navigate(['/ejecuciones', id]);

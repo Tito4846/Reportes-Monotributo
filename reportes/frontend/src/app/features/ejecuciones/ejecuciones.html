@@ -23,6 +23,7 @@
                 @switch (e.estado) {
                   @case ('corriendo') { <span class="pill pill-marca"><span class="punto latido"></span>En curso</span> }
                   @case ('error') { <span class="pill pill-error">Cortada</span> }
+                  @case ('cancelado') { <span class="pill pill-aviso">Cancelada</span> }
                   @default {
                     <span class="pill" [class.pill-ok]="!e.conError" [class.pill-aviso]="e.conError">
                       <app-icono [nombre]="e.conError ? 'alerta' : 'ok'" />{{ e.listos }}/{{ e.total }}
@@ -66,6 +67,7 @@
                   @case ('corriendo') { <span class="pill pill-marca"><span class="punto latido"></span>En curso</span> }
                   @case ('terminado') { <span class="pill pill-ok"><app-icono nombre="ok" />Terminada</span> }
                   @case ('error') { <span class="pill pill-error"><app-icono nombre="alerta" />Se cortó</span> }
+                  @case ('cancelado') { <span class="pill pill-aviso"><app-icono nombre="cerrar" />Cancelada</span> }
                 }
               </div>
               <p class="suave mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
@@ -100,7 +102,13 @@
                   <span class="girador girador-oscuro"></span>
                   <span class="truncate">{{ p.actual ? 'Procesando a ' : 'Entrando a Acont…' }}<b>{{ p.actual }}</b></span>
                 </span>
-                <span class="num font-semibold">{{ p.procesados }} / {{ p.total }}</span>
+                <span class="flex items-center gap-3">
+                  <span class="num font-semibold">{{ p.procesados }} / {{ p.total }}</span>
+                  <button type="button" class="btn btn-peligro btn-sm" (click)="cancelar()" [disabled]="cancelando()">
+                    <app-icono nombre="cerrar" [tam]="15" />
+                    {{ cancelando() ? 'Cancelando…' : 'Cancelar reporte' }}
+                  </button>
+                </span>
               </div>
               <div class="progreso progreso-vivo"><div class="progreso-relleno" [style.width.%]="p.total ? (p.procesados / p.total) * 100 : 0"></div></div>
             </div>
@@ -112,7 +120,7 @@
         <header class="card-cab">
           <div class="min-w-0 flex-1">
             <h2 id="t-resultados">Resultados por cliente</h2>
-            <p>«Subir a Gmail» copia el mail con las capturas y abre Gmail listo para enviar.</p>
+            <p>«Subir a Gmail» deja el mail con las capturas en Borradores de Gmail, listo para enviar.</p>
           </div>
         </header>
 
@@ -144,12 +152,12 @@
                       @if (subido(p, r)) {
                         <button type="button" class="btn btn-ok btn-sm" (click)="subir(p, r)" [disabled]="subiendo() === r.cuit"
                           title="Ya lo subiste a Gmail desde esta PC. Tocá para subirlo de nuevo.">
-                          {{ subiendo() === r.cuit ? 'Copiando…' : 'Subido · repetir' }}
+                          {{ subiendo() === r.cuit ? 'Subiendo…' : 'Subido · repetir' }}
                         </button>
                       } @else {
                         <button type="button" class="btn btn-primario btn-sm" (click)="subir(p, r)" [disabled]="subiendo() === r.cuit"
                           [title]="r.mail?.para ? 'Abre Gmail con un mail a ' + r.mail?.para : 'Abre Gmail con el mail copiado'">
-                          @if (subiendo() === r.cuit) { <span class="girador"></span> Copiando… } @else { Subir a Gmail }
+                          @if (subiendo() === r.cuit) { <span class="girador"></span> Subiendo… } @else { Subir a Gmail }
                         </button>
                       }
                     </div>
@@ -260,8 +268,9 @@
       <span class="flex-1"></span>
       <button type="button" class="btn btn-secundario" (click)="cerrarVista()">Cerrar</button>
       <button type="button" class="btn btn-primario" (click)="subir(v.p, v.r)" [disabled]="subiendo() === v.r.cuit">
-        @if (subiendo() === v.r.cuit) { <span class="girador"></span> Copiando… } @else { Subir a Gmail }
+        @if (subiendo() === v.r.cuit) { <span class="girador"></span> Subiendo… } @else { Subir a Gmail }
       </button>
     </footer>
   }
 </dialog>
+

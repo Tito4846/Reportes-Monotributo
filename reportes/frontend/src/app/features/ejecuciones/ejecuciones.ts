@@ -4,7 +4,6 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom, map } from 'rxjs';
 import { CuitPipe } from '../../core/cuit';
-import { subirAGmail } from '../../core/gmail';
 import { explicar } from '../../core/explicar';
 import { ApiService } from '../../core/services/api.service';
 import { AvisosService } from '../../core/services/avisos.service';
@@ -196,20 +195,36 @@ export class Ejecuciones {
   protected async subir(p: Proceso, r: ResultadoCliente) {
     this.subiendo.set(r.cuit);
     try {
-      const m = await this.traerMail(p, r);
-      const pegar = this.proc.sistema()?.pegadoAutomatico ? () => firstValueFrom(this.api.pegarMail()) : undefined;
-      const res = await subirAGmail(m, pegar);
-      this.avisos.mostrar(res.ok ? 'ok' : 'alerta', res.texto);
-      if (res.ok) {
-        const nuevos = new Set(this.subidos()).add(`${p.id}/${r.cuit}`);
-        this.subidos.set(nuevos);
-        localStorage.setItem(CLAVE_SUBIDOS, JSON.stringify([...nuevos].slice(-500)));
-      }
+      // El servidor lo deja directo en Borradores de Gmail.
+      await firstValueFrom(this.api.borradorGmail(p.id!, r.cuit));
+      this.avisos.mostrar('ok', `Borrador de ${r.nombre} guardado en Gmail.`);
+      this.marcarSubido(p, r);
     } catch (e) {
       this.avisos.error(e);
     } finally {
       this.subiendo.set(null);
     }
+  }
+
+  protected readonly cancelando = signal(false);
+
+  protected async cancelar() {
+    if (!confirm('¿Cancelar el reporte en curso? Los clientes que ya terminaron quedan guardados.')) return;
+    this.cancelando.set(true);
+    try {
+      await firstValueFrom(this.api.cancelarProceso());
+      this.avisos.mostrar('ok', 'Reporte cancelado.');
+    } catch (e) {
+      this.avisos.error(e);
+    } finally {
+      this.cancelando.set(false);
+    }
+  }
+
+  private marcarSubido(p: Proceso, r: ResultadoCliente) {
+    const nuevos = new Set(this.subidos()).add(`${p.id}/${r.cuit}`);
+    this.subidos.set(nuevos);
+    localStorage.setItem(CLAVE_SUBIDOS, JSON.stringify([...nuevos].slice(-500)));
   }
 
   protected async eliminar(p: Proceso) {
